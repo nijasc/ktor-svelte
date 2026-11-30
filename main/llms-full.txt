@@ -141,7 +141,7 @@ On Windows, run `gradlew.bat svelteDevAll`. If you chose Postgres, start it firs
 The first page of the new app lists what was set up for the answers you gave, each with a link to its docs, and what to do next. Try this:
 
 - Edit `frontend/src/routes/+page.svelte` and save: the page updates without a reload.
-- Open `http://localhost:8080/api/hello`: that answer comes from `Application.kt`.
+- Open `http://localhost:8080/notes`: that page lists and adds notes through the typed client, and the `notes` feature in `features/notes` answers it.
 - Click the **API** button in the corner of the page to see every call the app answers.
 - Change a route in Kotlin and save: the app restarts, and the typed client in `frontend/src/lib/api` follows.
 
@@ -157,18 +157,18 @@ When something looks off, run `./gradlew svelteDoctor`.
 | DaisyUI, Tailwind, Lucide | `--daisy`, `--tailwind`, `--lucide` | yes | Configured in `build.gradle.kts` |
 | i18n | `--i18n`, `--locales`, `--locale-strategy` | no | Message files and the chosen strategy |
 | Sign in | `--auth` | no | Cookie sessions, hashed passwords, routes, and login and account pages |
-| Postgres | `--database` | no | Exposed, HikariCP, `compose.yaml` and a small example table |
-| Flyway, only with Postgres | `--flyway` | yes | Migrations in `src/main/resources/db/migration`, and [`generateMigrations`](https://nijasc.github.io/ktor-svelte/main/guide/dev-workflow#generate-a-migration) to write the next one from your tables |
+| Postgres | `--database` | no | Exposed, HikariCP and `compose.yaml`. With hexagonal modules every feature gets an `Exposed` adapter next to its in-memory one, otherwise a small example table |
+| Flyway, only with Postgres | `--flyway` | yes | Migrations in `app/src/main/resources/db/migration`, or `src/main/resources/db/migration` without hexagonal modules, and [`generateMigrations`](https://nijasc.github.io/ktor-svelte/main/guide/dev-workflow#generate-a-migration) to write the next one from your tables |
 | Dates and times, only with Postgres | `--exposed-time` | yes | Exposed's date and time module, for `timestamp`, `date` and `datetime` columns that read and write `kotlin.time.Instant` and kotlinx-datetime values. The example table gets an `at` timestamp |
-| No package folders | `--idea-ext` | yes | Kotlin files directly in `src/main/kotlin`, and IntelliJ knows the package through the `idea-ext` plugin |
-| Hexagonal modules | `--hexagonal` | no | A domain driven, multi-module backend. See [Hexagonal modules](#hexagonal-modules) |
+| No package folders | `--idea-ext` | yes | Kotlin files directly in each module's `src/main/kotlin`, and IntelliJ knows the package through the `idea-ext` plugin |
+| Hexagonal modules | `--hexagonal` | yes | `app`, `kernel`, `platform` and one module per feature, with use cases, ports and adapters. `--no-hexagonal` keeps one module. See [Hexagonal modules](#hexagonal-modules) |
 | Convention plugin, asked only without hexagonal modules | `--conventions` | no | `build-logic` with shared Kotlin and ktlint setup, for multi-module projects |
 | Dockerfile | `--docker` | yes | A multi-stage build that runs the JAR as a non-root user |
 | GitHub Actions | `--github-actions` | yes | A CI workflow with Actions pinned to commit SHAs |
 | release-please, only with GitHub Actions | `--release-please` | no | A release workflow that keeps a release pull request open, and a `version.txt` that sets the Gradle `version` |
 | Conventional Commits | `--conventional-commits` | yes with release-please, otherwise no | A `commit-msg` hook in `.githooks` that rejects other messages |
 | Dependabot | `--dependabot` | no | `.github/dependabot.yml` with weekly, grouped updates for Gradle, the frontend packages and, with GitHub Actions, the Actions |
-| Agentic usage | `--agents` | yes | An `AGENTS.md` written for the answers you gave: commands, layout, how backend and frontend fit, generated files, conventions and a checklist. Also a `CLAUDE.md` that imports it and a `.claude/settings.json` that allows the Gradle and package manager commands and keeps `.env` unread |
+| Agentic usage | `--agents` | yes | An `AGENTS.md` written for the answers you gave: commands, layout, how backend and frontend fit, generated files, conventions and a checklist. Also a `CLAUDE.md` that imports it and a `.claude/settings.json` that allows the Gradle and package manager commands and keeps `.env` unread. With `--no-agents`, the build also sets `agentsGuide = false`, so ktor-svelte writes no `AGENTS.md` into the frontend either |
 | Railway, then when to deploy | `--railway`, `--deploy-on`, `--deploy-branch` | no, then `release` with release-please or `main` otherwise | Infrastructure as code in `.railway/railway.ts` and workflows that deploy on each release, each push to `main` or each push to another branch. See [Railway](https://nijasc.github.io/ktor-svelte/main/guide/deployment#from-the-setup-script) |
 | Git repository, only if git is installed | `--git` | yes | `git init` |
 | IntelliJ live templates | `--live-templates` | yes | Installs `ksget`, `ksapi` and the other ktor-svelte live templates into every IntelliJ IDEA and WebStorm on the machine |
@@ -178,16 +178,24 @@ DaisyUI includes Tailwind, so with `--daisy` the Tailwind question is skipped. T
 
 ### Hexagonal modules
 
-With `--hexagonal`, the backend is split into bounded contexts, and the script asks how:
+Hexagonal modules are on by default. The script asks for the features:
 
 | Question | Flag | Default | What you get |
 |---|---|---|---|
-| Bounded contexts | `--contexts` | `orders` | One context per name, such as `--contexts=catalog,orders`. Lowercase letters and digits |
-| Main aggregate of each context | `--aggregate-<context>` | The name without a trailing `s`, capitalized | An aggregate, a repository port, a service and `/api/<context>`, such as `--aggregate-catalog=Product` |
-| Modules per context | `--module-layout` | `layers` | `layers` makes `domain`, `application` and `adapters` modules, so Gradle keeps each layer from seeing the one above it. `single` makes one module with a package per layer |
-| Shared kernel | `--shared-kernel` | no | A `shared-kernel` module with `DomainException`, which the app answers with 422 |
+| Features | `--features` | `notes` | One module per name in `features/`, such as `--features=catalog,orders`. Lowercase letters and digits. `auth` is taken by sign in |
+| Main aggregate of each feature | `--aggregate-<feature>` | The name without a trailing `s`, capitalized | The aggregate, a port named as its plural, the `Create` and `List` use cases, routes at `/api/<feature>` and a page at `/<feature>`, such as `--aggregate-catalog=Product` |
 
-The root project starts the app and wires the contexts together in `Application.kt`. The repository adapter uses Exposed when you chose Postgres, and keeps data in memory otherwise. Modules depend on each other through type-safe project accessors such as `projects.ordersDomain`, and every library and plugin version comes from `gradle/libs.versions.toml`. Modules with routes apply `ktor-routes-conventions` from `build-logic`, which adds Ktor's OpenAPI compiler plugin, so `generateTs` sees their request and response types. [Hexagonal modules](https://nijasc.github.io/ktor-svelte/main/guide/hexagonal-modules) explains the layers, how a request flows through them, and how to add a context.
+`app` is the only starter: `Application.kt` starts Ktor and `Wiring.kt` picks an adapter for every port. `kernel` holds `DomainException` and has no dependencies, and `platform` holds settings, errors and the database. With `--auth`, sign in is a feature of its own in `features/auth`. Every feature gets an in-memory adapter, and an Exposed one when you chose Postgres. Use case tests, an `ApplicationTest` and an `ArchitectureTest` that checks the layer rules with Konsist come with it. [Hexagonal modules](https://nijasc.github.io/ktor-svelte/main/guide/hexagonal-modules) explains the layers, how a request flows through them, and how to add a feature.
+
+### Try the main branch
+
+To try what is on `main` before it is released, pass `--version=main`:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/nijasc/ktor-svelte/main/scripts/setup.sh | sh -s -- --version=main
+```
+
+The script clones `main` into `~/.ktor-svelte/main`, or updates that clone, publishes it to your local Maven repository as `main-SNAPSHOT`, and creates a project that uses that version through `mavenLocal()`. It needs git. Run it again to pick up newer commits on `main`.
 
 Every project also gets a Gradle version catalog, JSON and typed error responses, ktlint, ESLint and Prettier, a `README.md`, a `.env.example` and a `.gitignore`. With sign in or Postgres, it also gets a `.env` with random secrets, which is not committed. [Project structure](https://nijasc.github.io/ktor-svelte/main/guide/project-structure) shows where everything lives.
 
@@ -266,10 +274,10 @@ Every step shows the whole file, so you can copy it as it is. The finished, larg
 
 ## 1. Create the project
 
-Run the setup script with the defaults, a project name and a package:
+Run the setup script with the defaults, a project name, a package and one backend module:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/nijasc/ktor-svelte/main/scripts/setup.sh | sh -s -- --yes --name=notes --package=notes
+curl -fsSL https://raw.githubusercontent.com/nijasc/ktor-svelte/main/scripts/setup.sh | sh -s -- --yes --name=notes --package=notes --no-hexagonal
 cd notes
 ./gradlew svelteDevAll
 ```
@@ -277,14 +285,14 @@ cd notes
 On Windows:
 
 ```powershell
-powershell -c "& ([scriptblock]::Create((irm https://raw.githubusercontent.com/nijasc/ktor-svelte/main/scripts/setup.ps1))) --yes --name=notes --package=notes"
+powershell -c "& ([scriptblock]::Create((irm https://raw.githubusercontent.com/nijasc/ktor-svelte/main/scripts/setup.ps1))) --yes --name=notes --package=notes --no-hexagonal"
 cd notes
 gradlew.bat svelteDevAll
 ```
 
 `svelteDevAll` starts Vite, the Kotlin compiler and the app, and opens `http://localhost:8080` once everything answers. Leave it running: every step below reloads on save.
 
-With the defaults, Kotlin files sit directly in `src/main/kotlin`, without package folders. This is the `Application.kt` the script wrote:
+`--no-hexagonal` keeps the whole backend in one module, so every step of this tutorial fits in a few files. Without it, the script splits the backend into `app`, `kernel`, `platform` and one module per feature, as [Hexagonal modules](https://nijasc.github.io/ktor-svelte/main/guide/hexagonal-modules) explains. Kotlin files sit directly in `src/main/kotlin`, without package folders. This is the `Application.kt` the script wrote:
 
 ```kotlin no-check [src/main/kotlin/Application.kt]
 package notes
@@ -849,22 +857,38 @@ A project created by the [setup script](https://nijasc.github.io/ktor-svelte/mai
 
 ## The tree
 
+With hexagonal modules, the default:
+
 ```text
 my-app/
-  build.gradle.kts            plugins, svelte { } settings, dependencies
-  settings.gradle.kts
+  build.gradle.kts            declares the plugins once for every module
+  settings.gradle.kts         the modules: app, kernel, platform and features
   gradle.properties
   gradle/libs.versions.toml   version catalog
   gradlew, gradlew.bat        Gradle wrapper
-  src/main/kotlin/
-    Application.kt            embeddedServer, install(Svelte), routes
-    Env.kt                    env() and requireEnv(), reading the environment and .env
-    Errors.kt                 typed error responses
-    Auth.kt                   if you chose sign in
-    Database.kt               if you chose Postgres
-  src/main/resources/
-    logback.xml
-    db/migration/             if you chose Flyway
+  build-logic/                kotlin-conventions and ktor-routes-conventions
+  app/                        the only starter
+    build.gradle.kts          ktor, application, ktor-svelte and the svelte { } settings
+    src/main/kotlin/
+      Application.kt          main(), install(Svelte), each feature's routes
+      Wiring.kt               an adapter for every port, and the use cases
+    src/main/resources/
+      logback.xml
+      db/migration/           if you chose Flyway
+    src/test/kotlin/
+      ApplicationTest.kt      the whole app with Wiring.inMemory()
+      ArchitectureTest.kt     the layer rules, checked with Konsist
+  kernel/                     DomainException, no dependencies
+  platform/                   Env.kt, Errors.kt and, with Postgres, Database.kt
+  features/
+    notes/
+      src/main/kotlin/
+        domain/               Note and its rules
+        application/          the Notes port, CreateNote and ListNotes
+        adapters/web/         routes and DTOs
+        adapters/persistence/ InMemoryNotes and, with Postgres, ExposedNotes
+      src/test/kotlin/        use case tests
+    auth/                     if you chose sign in: RegisterUser, SignIn, Users, PasswordHasher
   frontend/
     package.json
     vite.config.ts            generated by ktor-svelte
@@ -872,10 +896,11 @@ my-app/
     messages/                 i18n message files, if i18n is on
     src/
       app.html
-      routes/                 your pages
+      routes/                 your pages, with one page per feature
       lib/api/                generated TypeScript client
       lib/ktor-svelte/        generated helpers for themes, icons, i18n and more
   .run/                       IntelliJ run configurations
+  .idea/modules/frontend.iml  the frontend as an IntelliJ web module; not committed
   .env.example                every variable the app reads
   .env                        local secrets, if you chose sign in or Postgres; not committed
   compose.yaml                if you chose Postgres
@@ -885,20 +910,32 @@ my-app/
                               if you chose release-please
   .githooks/commit-msg        if you chose Conventional Commits
   .github/dependabot.yml      if you chose Dependabot
-  .railway/railway.ts         if you chose Railway, with .github/workflows/deploy.yml
+  .railway/railway.ts         if you chose Railway, with package.json and .github/workflows/deploy.yml
   AGENTS.md, CLAUDE.md        if you chose agentic usage
   .claude/settings.json       if you chose agentic usage
-  build-logic/                if you chose the convention plugin or hexagonal modules
-  orders/                     a bounded context, if you chose hexagonal modules
-    domain/                   the aggregate and its rules
-    application/              use cases and ports
-    adapters/                 HTTP routes and the repository
-  shared-kernel/              if you chose a shared kernel
   README.md
   LICENSE                     if you chose a license
 ```
 
-With `--no-idea-ext`, the Kotlin files sit in package folders, such as `src/main/kotlin/com/example/app/`, instead of directly in `src/main/kotlin`. The modules of a bounded context always use package folders, such as `orders/domain/src/main/kotlin/com/example/app/orders/domain/`. With `--module-layout=single`, each context is one folder with those three packages instead of three modules.
+With `--no-idea-ext`, the Kotlin files sit in package folders, such as `features/notes/src/main/kotlin/com/example/app/notes/domain/`, instead of directly in `src/main/kotlin`. See [Hexagonal modules](https://nijasc.github.io/ktor-svelte/main/guide/hexagonal-modules) for the rules between the layers.
+
+With `--no-hexagonal`, the backend is one module in the project root:
+
+```text
+my-app/
+  build.gradle.kts            plugins, svelte { } settings, dependencies
+  src/main/kotlin/
+    Application.kt            embeddedServer, install(Svelte), routes
+    Env.kt                    env() and requireEnv(), reading the environment and .env
+    Errors.kt                 typed error responses
+    Auth.kt                   if you chose sign in
+    Database.kt               if you chose Postgres
+  src/main/resources/
+    logback.xml
+    db/migration/             if you chose Flyway
+  build-logic/                if you chose the convention plugin
+  frontend/
+```
 
 ## Files you own and files ktor-svelte owns
 
@@ -944,100 +981,166 @@ Source: https://nijasc.github.io/ktor-svelte/main/guide/hexagonal-modules
 
 # Hexagonal modules
 
-Split the backend into bounded contexts, each built as a hexagon: the domain in the middle, use cases around it, and Ktor and the database at the edge. The setup script can create this layout for you, and this page explains how it works and how to grow it.
-
-## When it pays off
-
-One module is the quickest start, and many apps never need more. Hexagonal modules pay off when:
-
-- the app has areas that change for different reasons, such as orders, billing and the catalog
-- several people work on it at once, and you want them to meet at clear interfaces
-- you want domain rules that you can test without Ktor, a database or a browser
-
-If you are not sure, start with one module. Moving code into a context later is a matter of moving files, because ktor-svelte does not care where a route is defined.
+The setup script splits the backend into features, each built as a hexagon: the domain in the middle, use cases around it, and Ktor and the database at the edge. This page explains the layout it creates, the rules between the layers, and how to grow it.
 
 ## Create it
 
-Answer yes to "Split the backend into domain driven, hexagonal modules?" in the [setup script](https://nijasc.github.io/ktor-svelte/main/guide/getting-started), or pass the flags:
+Hexagonal modules are the default in the [setup script](https://nijasc.github.io/ktor-svelte/main/guide/getting-started). Name your features, or keep the default `notes`:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/nijasc/ktor-svelte/main/scripts/setup.sh | sh -s -- --yes --name=shop --hexagonal --contexts=catalog,orders --aggregate-catalog=Product --shared-kernel
+curl -fsSL https://raw.githubusercontent.com/nijasc/ktor-svelte/main/scripts/setup.sh | sh -s -- --yes --name=shop --features=catalog,orders --aggregate-catalog=Product --auth
 ```
 
 | Question | Flag | Default |
 |---|---|---|
-| Bounded contexts | `--contexts` | `orders` |
-| Main aggregate of each context | `--aggregate-<context>` | The name without a trailing `s`, capitalized |
-| Modules per context | `--module-layout` | `layers` |
-| Shared kernel | `--shared-kernel` | no |
+| Features | `--features` | `notes` |
+| Main aggregate of each feature | `--aggregate-<feature>` | The name without a trailing `s`, capitalized |
+
+`--no-hexagonal` keeps the whole backend in one module instead.
 
 ## The layout
 
-With `--module-layout=layers`, each context has three Gradle modules:
-
 ```text
 shop/
-  build.gradle.kts            the app: starts Ktor and wires the contexts
-  src/main/kotlin/            Application.kt, Env.kt, Errors.kt, Auth.kt, Database.kt
+  app/                        the only starter
+    Application.kt            main(), install(Svelte), each feature's routes
+    Wiring.kt                 an adapter for every port, and the use cases
+  kernel/                     DomainException, no dependencies
+  platform/                   Env.kt, Errors.kt, Database.kt
+  features/
+    catalog/
+      domain/                 Product and its rules
+      application/            the Products port, CreateProduct and ListProducts
+      adapters/web/           ProductRoutes.kt with its DTOs
+      adapters/persistence/   InMemoryProducts and ExposedProducts
+    orders/
+    auth/                     with --auth: RegisterUser, SignIn, Users, PasswordHasher
   build-logic/                kotlin-conventions and ktor-routes-conventions
-  shared-kernel/              code every context may use, if you chose it
-  catalog/
-    domain/                   Product and its rules
-    application/              ProductRepository (a port) and ProductService (the use cases)
-    adapters/                 web/ProductRoutes.kt and persistence/ the repository
-  orders/
-    domain/
-    application/
-    adapters/
-  frontend/
+  frontend/                   with a page per feature, such as /catalog
 ```
 
-Each module only sees the one below it:
+Every feature is one Gradle module with a package per layer. There is no `src/main/kotlin` in the project root: `app` is the only module that starts anything.
 
-| Module | Depends on | Holds | Must not use |
-|---|---|---|---|
-| `domain` | the shared kernel | Aggregates, value objects, rules | Ktor, Exposed, serialization |
-| `application` | `domain` | Use cases and the ports they need | Ktor, Exposed |
-| `adapters` | `application` | HTTP routes, repositories, clients for other systems | Other contexts' adapters |
-| the app | every context's `adapters` | `Application.kt`, which plugs adapters into use cases | Domain rules |
+| Module or layer | Holds | May use |
+|---|---|---|
+| `kernel` | `DomainException` and other pure building blocks | Nothing |
+| `domain` | Aggregates, value objects and their rules | `kernel` |
+| `application` | Use cases and the ports they need | `domain`, `kernel` |
+| `adapters` | Routes, DTOs, database code, clients for other systems | Its own feature, `platform` |
+| `platform` | Settings, error responses, the database connection | `kernel`, Ktor, Exposed |
+| `app` | `Wiring.kt` and `Application.kt` | Every module |
 
-Gradle enforces this: `domain` has no Ktor on its classpath, so an import of `io.ktor` there does not compile. With `--module-layout=single`, each context is one module with a `domain`, `application` and `adapters` package. That is lighter, but nothing stops a domain class from importing Ktor, so keep to the rule yourself, or split the module when the context grows.
+`kernel` has no dependencies at all, so it can never pull Ktor or Exposed into the domain.
+
+## Use cases and ports
+
+A use case is one class that does one thing, named for it, with a single `invoke`. There are no services, stores or repositories:
+
+```kotlin
+class CreateProduct(
+    private val products: Products,
+) {
+    suspend operator fun invoke(name: String): Product {
+        val product = Product(ProductId(Uuid.random()), name.trim())
+        products.add(product)
+        return product
+    }
+}
+```
+
+The port it needs is an interface in `application`, named as a plural noun:
+
+```kotlin
+interface Products {
+    suspend fun add(product: Product)
+
+    suspend fun all(): List<Product>
+}
+```
+
+The aggregate checks its own rules and throws `DomainException` when one is broken. `platform` answers it with 422, so the domain never knows about HTTP status codes. New ids are `kotlin.uuid.Uuid`, which the convention plugin opts in to for every module.
 
 ## How a request flows
 
 `POST /api/catalog` goes through every layer once:
 
-1. `ProductRoutes.kt` in `adapters/web` receives `NewProduct`, a DTO that ktor-svelte validates like any other.
-2. It calls `ProductService.create(name)` in `application`.
-3. The service builds a `Product` in `domain`, which checks its own rules, and saves it through the `ProductRepository` port.
-4. `ExposedProductRepository` in `adapters/persistence`, or `InMemoryProductRepository` without Postgres, stores it.
+1. `productRoutes` in `adapters/web` receives `NewProduct`, a DTO that ktor-svelte validates like any other.
+2. It calls the `CreateProduct` use case.
+3. The use case builds a `Product`, which checks its own rules, and saves it through the `Products` port.
+4. `ExposedProducts` in `adapters/persistence`, or `InMemoryProducts` without Postgres, stores it.
 5. The route answers with `ProductView`, so the domain class never becomes your API.
 
 ```kotlin
-fun Route.catalogRoutes(service: ProductService) {
+fun Route.catalogRoutes(
+    createProduct: CreateProduct,
+    listProducts: ListProducts,
+) {
     route("/api/catalog") {
         get {
-            call.respond(service.list().map { it.toView() })
+            call.respond(listProducts().map { it.toView() })
         }
         post {
             val request = call.receive<NewProduct>()
-            call.respond(HttpStatusCode.Created, service.create(request.name).toView())
+            call.respond(HttpStatusCode.Created, createProduct(request.name).toView())
         }
     }
 }
 ```
 
-The app wires it together, so it is the only place that knows which adapter fills which port:
+## Wiring
+
+`app/Wiring.kt` is the only place that knows which adapter fills which port. It builds every use case once:
 
 ```kotlin
-routing {
-    catalogRoutes(ProductService(ExposedProductRepository()))
+class Wiring(
+    products: Products,
+) {
+    val createProduct = CreateProduct(products)
+    val listProducts = ListProducts(products)
+
+    companion object {
+        fun inMemory(): Wiring = Wiring(InMemoryProducts())
+
+        fun exposed(): Wiring = Wiring(ExposedProducts())
+    }
 }
 ```
 
+`Application.kt` hands the use cases to each feature's routes:
+
+```kotlin
+fun Application.module() {
+    configureDatabase()
+    app(Wiring.exposed())
+}
+
+fun Application.app(wiring: Wiring) {
+    install(Svelte) { generateTs = true }
+    configureErrors()
+    routing {
+        catalogRoutes(wiring.createProduct, wiring.listProducts)
+    }
+}
+```
+
+Tests call `app(Wiring.inMemory())`, so they run the whole app without a database.
+
+## Talking between features
+
+Features never depend on each other. When orders needs a product name, give orders a port of its own, such as `ProductNames`, and let `Wiring.kt` plug in an adapter that calls the catalog's use case. Each feature then stays free to change its insides, and the dependency is visible in one place.
+
+## The rules are tested
+
+`app/src/test/kotlin/ArchitectureTest.kt` checks the rules with [Konsist](https://docs.konsist.lemonappdev.com) on every `./gradlew check`:
+
+- the domain imports nothing from `application`, `adapters`, `platform`, Ktor, Exposed or kotlinx.serialization
+- use cases import no adapters and no framework
+- no feature imports another feature
+- `kernel` imports nothing else, and `platform` knows no feature
+
 ## The TypeScript client sees every module
 
-`generateTs` builds the client from Ktor's OpenAPI model, and the request and response types come from Ktor's compiler plugin. That plugin normally comes with the Ktor Gradle plugin, which also adds the `application` plugin and a fat JAR to whatever module applies it. So route modules apply `ktor-routes-conventions` from `build-logic` instead. It adds only the compiler plugin, with the same OpenAPI options as the app:
+`generateTs` builds the client from Ktor's OpenAPI model, and the request and response types come from Ktor's compiler plugin. That plugin normally comes with the Ktor Gradle plugin, which also adds the `application` plugin and a fat JAR to whatever module applies it. So feature modules apply `ktor-routes-conventions` from `build-logic` instead. It adds only the compiler plugin, with the same OpenAPI options as the app:
 
 ```kotlin
 plugins {
@@ -1045,38 +1148,25 @@ plugins {
 }
 
 dependencies {
-    api(projects.catalogApplication)
-    implementation(libs.ktor.server.core)
-    implementation(libs.ktor.svelte.server)
+    api(projects.platform)
 }
 ```
 
 Put a route in a module without it, and its request and response types are missing from `types.ts`.
 
-## Add a context
+## Add a feature
 
-With `layers`:
-
-1. Add `boundedContext("billing")` to `settings.gradle.kts`.
-2. Create `billing/domain`, `billing/application` and `billing/adapters`, each with a `build.gradle.kts` like the ones in an existing context, with the project accessors renamed, such as `projects.billingDomain`.
-3. Add `implementation(projects.billingAdapters)` to the root `build.gradle.kts`.
-4. Wire its routes in `Application.kt`.
-
-With `single`, add the name to `include(...)` in `settings.gradle.kts`, create `billing/build.gradle.kts` like an existing one, and depend on `projects.billing` in the root build.
+1. Copy `features/notes` to `features/billing`, and rename the package and the classes.
+2. Add `":features:billing"` to `include(...)` in `settings.gradle.kts`.
+3. Add `implementation(projects.features.billing)` to `app/build.gradle.kts`.
+4. Build its use cases in `Wiring.kt` and add its routes in `Application.kt`.
+5. Add a page in `frontend/src/routes/billing`.
 
 Modules depend on each other through type-safe project accessors and on libraries through `gradle/libs.versions.toml`, so the build files hold no versions and no module paths as text.
 
-## Talking between contexts
-
-Keep contexts from reaching into each other's tables or classes. When orders needs a product name, give the catalog's `application` module a small use case for it, and let the orders adapter call that. If two contexts share a type, such as a `Money` value, put it in the shared kernel. Keep the kernel small: everything in it couples every context.
-
-## Errors
-
-With a shared kernel, domain rules throw `DomainException`, and `Errors.kt` answers it with 422 and the message. Without one, the domain uses `require`, and the DTO's validation in the route catches bad input before it gets there. Either way, the domain never knows about HTTP status codes.
-
 ## Tests
 
-The domain and application modules need neither Ktor nor a database, so their tests are plain JUnit with the in-memory repository. Test the routes with Ktor's `testApplication` in the adapters module, and the whole app, including the frontend, as in [Checks and tooling](https://nijasc.github.io/ktor-svelte/main/guide/checks-and-tooling).
+Use cases need neither Ktor nor a database, so their tests use the in-memory adapters, as `CreateNoteTest` shows. `ApplicationTest` drives the whole app with Ktor's `testApplication`. Test the app with the frontend as in [Checks and tooling](https://nijasc.github.io/ktor-svelte/main/guide/checks-and-tooling).
 
 Source: https://nijasc.github.io/ktor-svelte/main/guide/multiple-frontends
 
@@ -9658,7 +9748,7 @@ Install Ktor's `XForwardedHeaders` or `ForwardedHeaders`. Without it, the origin
 
 ktor-svelte runs other people's code in three places, and it is worth knowing which.
 
-**The setup script.** `setup.sh` and `setup.ps1` ask Maven Central for the latest version, download `scripts/Setup.java` for that version's tag from this repository over HTTPS, and run it with your `java`. Nothing is installed globally. The shell script does nothing until it has arrived completely, and both scripts refuse a version that is not made of letters, digits, dots and dashes. If you would rather read the code first, download it and run it yourself:
+**The setup script.** `setup.sh` and `setup.ps1` ask Maven Central for the latest version, unless you pass `--version`, download `scripts/Setup.java` for that version's tag from this repository over HTTPS, and run it with your `java`. With `--version=main`, they download it from the `main` branch instead, and `Setup.java` clones `main` into `~/.ktor-svelte/main` and publishes it to your local Maven repository, so only use it to try unreleased changes. Nothing is installed globally. The shell script does nothing until it has arrived completely, and both scripts refuse a version that is not made of letters, digits, dots and dashes. If you would rather read the code first, download it and run it yourself:
 
 ```bash
 curl -fsSLO https://raw.githubusercontent.com/nijasc/ktor-svelte/v<version>/scripts/Setup.java
@@ -11783,7 +11873,7 @@ The file is written once and is yours from then on: add a database, replicas or 
 
 To use it:
 
-1. Install Railway's package where the file is: `npm install railway`.
+1. Install Railway's package in the project root, not in `.railway/`: `npm install --save-dev railway`. `railway config` and Railway's GitHub Action both look for it there.
 2. `railway login`, then `railway link`.
 3. Set the listed variables in Railway before the first deploy.
 4. `railway config plan` shows what would change, and `railway config apply` does it.
@@ -11803,11 +11893,12 @@ A new project can start with all of this. Answer yes to "Deploy to Railway" in t
 It writes:
 
 - `.railway/railway.ts` with the app service, the health check, and with Postgres a database whose `DATABASE_URL` the app reads. `Database.kt` accepts Railway's `postgresql://` URL as it is. With sign in, `SESSION_SECRET` is kept in Railway with `preserve()`.
-- `.railway/package.json` with Railway's package pinned.
+- `package.json` in the project root, with Railway's package pinned. Railway's CLI and its GitHub Action only look for it there, so `railway config` finds `railway.ts` from the project root.
 - `.github/workflows/deploy.yml`, which runs `railway up` with the pinned CLI. The service has no `source`, so Railway deploys only when this workflow says so.
-- `.github/workflows/railway-config.yml`, which posts a plan on pull requests that change `.railway/` and applies it when they merge.
+- `.github/workflows/railway-config.yml`, which posts a plan on pull requests that change `.railway/` or `package.json`, and applies exactly that plan when they merge. It uses Railway's `railwayapp/config` action, pinned to a commit, with the pinned CLI.
+- With Dependabot, a weekly update for the Railway package too.
 
-The Dockerfile is always added, since Railway builds with it. The project README lists the one-time steps: create the project, apply the configuration, set the secrets, and save a project token as the `RAILWAY_TOKEN` repository secret.
+The Dockerfile is always added, since Railway builds with it. The project README has a Railway guide: the commands for the one-time setup, from `railway init` to the first `railway up` and a public domain, how to save a project token as the `RAILWAY_TOKEN` repository secret, how to change the infrastructure day to day, and what to check when a deploy fails.
 
 ## A plain server
 
