@@ -5487,7 +5487,7 @@ That is a styled app with themes, typed icons and error toasts. Add the rest one
 |---|---|---|---|
 | Tailwind | `tailwind()` | Tailwind 4 wired into Vite and the CSS, with the typography and forms plugins on request | [Styling](https://nijasc.github.io/ktor-svelte/main/features/styling#tailwind) |
 | DaisyUI | `daisyUi { }` | Components and themes, typed in TypeScript and Kotlin, with no flash of the wrong theme | [Styling](https://nijasc.github.io/ktor-svelte/main/features/styling#daisyui) |
-| Fonts | `fonts("Inter")` | A font served from your own app, preloaded, as the default font | [Styling](https://nijasc.github.io/ktor-svelte/main/features/styling#fonts) |
+| Fonts | `fonts("Inter")` | A font served from your own app, preloaded, as the default font. Space Grotesk when Tailwind or DaisyUI is on and you name none, `systemFonts()` keeps the browser's font | [Styling](https://nijasc.github.io/ktor-svelte/main/features/styling#fonts) |
 | Charts | `charts()` | LayerChart in your theme colors, with typed series | [Charts](https://nijasc.github.io/ktor-svelte/main/features/charts) |
 | Lucide | `lucide()` | A typed `LucideIcon` enum and an `<Icon>` component, with only the icons you use in the build | [Icons and images](https://nijasc.github.io/ktor-svelte/main/features/icons-and-images#lucide-icons) |
 | Images | `images()` | `<enhanced:img>`: AVIF and WebP in several widths, at build time | [Icons and images](https://nijasc.github.io/ktor-svelte/main/features/icons-and-images#images) |
@@ -5639,7 +5639,7 @@ The build stops when `daisyUi` has no theme, when `defaultTheme` or `prefersDark
 
 ## Fonts
 
-`fonts("Inter")` serves a font from your own app instead of a font CDN. See [Styling: Fonts](https://nijasc.github.io/ktor-svelte/main/features/styling#fonts).
+`fonts("Inter")` serves a font from your own app instead of a font CDN. With Tailwind or DaisyUI and no `fonts(...)`, it serves Space Grotesk, and `systemFonts()` turns that off. See [Styling: Fonts](https://nijasc.github.io/ktor-svelte/main/features/styling#fonts).
 
 ## Charts
 
@@ -6029,7 +6029,9 @@ The saved theme is applied by a small inline script. The automatic [Content-Secu
 
 ## Fonts
 
-A font from a font CDN is a request to another company on every first visit, a line in the privacy policy, and an exception in the Content-Security-Policy. `fonts` serves the font from your own app instead:
+A font from a font CDN is a request to another company on every first visit, a line in the privacy policy, and an exception in the Content-Security-Policy. `fonts` serves the font from your own app instead.
+
+With `tailwind()` or `daisyUi()` and no `fonts(...)`, the page uses [Space Grotesk](https://fontsource.org/fonts/space-grotesk), served the same way. Name another font to replace it:
 
 ```kotlin
 svelte {
@@ -6050,9 +6052,22 @@ The files end up in the frontend build under hashed names and are served by your
 
 | Setting | Default | What it does |
 |---|---|---|
-| `fonts("Inter")` | none | The font of the page, `font-sans` |
+| `fonts("Inter")` | `"Space Grotesk"` with Tailwind or DaisyUI, none without | The font of the page, `font-sans` |
 | `mono` | none | The font for code, `font-mono` |
 | `variable` | `true` | Uses the variable version, one file for all weights. Set `false` for a font that has none, and the regular and bold files are used |
+
+### The system font
+
+To keep the browser's own font and install no font package, turn the default off:
+
+```kotlin
+svelte {
+    libraries {
+        tailwind()
+        systemFonts()
+    }
+}
+```
 
 ### A font for code
 
@@ -14832,7 +14847,7 @@ In a Groovy `build.gradle`, a misspelled setting such as `fronendDir = file('web
 
 ## Libraries
 
-Everything in `libraries { }` is off until you call it. `svelteSync` installs what you turn on and writes the generated files. See [Frontend libraries](https://nijasc.github.io/ktor-svelte/main/features/frontend-libraries) for each one.
+Everything in `libraries { }` is off until you call it, except the font: with `tailwind()` or `daisyUi()` the page uses Space Grotesk unless you call `fonts(...)` or `systemFonts()`. `svelteSync` installs what you turn on and writes the generated files. See [Frontend libraries](https://nijasc.github.io/ktor-svelte/main/features/frontend-libraries) for each one.
 
 ```kotlin
 import io.github.nijasc.ktor.svelte.gradle.DaisyTheme
@@ -14862,7 +14877,8 @@ svelte {
 | `i18n { }` | `locales(...)`, `defaultLocale`, `strategy`, `messagesDir` | `defaultLocale` is the first locale, `strategy = LocaleStrategy.Cookie`, `messagesDir` is `frontend/messages` |
 | `routes { }` | `dir` | `frontend/src/routes` |
 | `toasts { }` | `reloadPrompt()` | off |
-| `fonts(sans) { }` | `mono`, `variable` | `variable = true` |
+| `fonts(sans) { }` | `mono`, `variable` | `"Space Grotesk"` with Tailwind or DaisyUI, `variable = true` |
+| `systemFonts()` | none | Keeps the browser's font instead of Space Grotesk |
 | `installable { }` | `name`, `shortName`, `description`, `themeColor`, `backgroundColor`, `display`, `icon` | colors `"#ffffff"`, `display = "standalone"` |
 | `images()` | none | |
 | `components()` | none | |
