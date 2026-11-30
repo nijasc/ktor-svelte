@@ -1,4 +1,4 @@
-# ktor-svelte 1.8.0
+# ktor-svelte 1.9.0
 
 > Ship a Ktor API and a SvelteKit frontend as one app: one JAR, one port, and a TypeScript client that matches your routes.
 
@@ -151,7 +151,7 @@ When something looks off, run `./gradlew svelteDoctor`.
 
 | Question | Flag | Default | What you get |
 |---|---|---|---|
-| Project name, Kotlin package, package manager | `--name`, `--package`, `--package-manager` | `my-app`, `com.example.app`, first one found | |
+| Project name, Kotlin package, package manager | `--name`, `--package`, `--package-manager` | `my-app`, `com.example.app`, first one found | With hexagonal modules, the name cannot be `app`, `features`, `kernel` or `platform`, which are module names |
 | License, then the copyright holder | `--license`, `--license-holder` | none, then your git user name | A `LICENSE` with the year and holder filled in, and a License section in the README. MIT, Apache-2.0, BSD-3-Clause, MPL-2.0, GPL-3.0 or AGPL-3.0, with texts from choosealicense.com |
 | TypeScript client | `--generate-ts` | yes | `generateTs` turned on |
 | DaisyUI, Tailwind, Lucide | `--daisy`, `--tailwind`, `--lucide` | yes | Configured in `build.gradle.kts` |
@@ -161,7 +161,7 @@ When something looks off, run `./gradlew svelteDoctor`.
 | Flyway, only with Postgres | `--flyway` | yes | Migrations in `app/src/main/resources/db/migration`, or `src/main/resources/db/migration` without hexagonal modules, and [`generateMigrations`](https://nijasc.github.io/ktor-svelte/guide/dev-workflow#generate-a-migration) to write the next one from your tables |
 | Dates and times, only with Postgres | `--exposed-time` | yes | Exposed's date and time module, for `timestamp`, `date` and `datetime` columns that read and write `kotlin.time.Instant` and kotlinx-datetime values. The example table gets an `at` timestamp |
 | No package folders | `--idea-ext` | yes | Kotlin files directly in each module's `src/main/kotlin`, and IntelliJ knows the package through the `idea-ext` plugin |
-| Hexagonal modules | `--hexagonal` | yes | `app`, `kernel`, `platform` and one module per feature, with use cases, ports and adapters. `--no-hexagonal` keeps one module. See [Hexagonal modules](#hexagonal-modules) |
+| Hexagonal modules | `--hexagonal` | yes | `app`, `kernel`, `platform`, and `domain`, `application` and `adapters` modules per feature. `--no-hexagonal` keeps one module. See [Hexagonal modules](#hexagonal-modules) |
 | Convention plugin, asked only without hexagonal modules | `--conventions` | no | `build-logic` with shared Kotlin and ktlint setup, for multi-module projects |
 | Dockerfile | `--docker` | yes | A multi-stage build that runs the JAR as a non-root user |
 | GitHub Actions | `--github-actions` | yes | A CI workflow with Actions pinned to commit SHAs |
@@ -182,7 +182,7 @@ Hexagonal modules are on by default. The script asks for the features:
 
 | Question | Flag | Default | What you get |
 |---|---|---|---|
-| Features | `--features` | `notes` | One module per name in `features/`, such as `--features=catalog,orders`. Lowercase letters and digits. `auth` is taken by sign in |
+| Features | `--features` | `notes` | A `domain`, `application` and `adapters` module per name in `features/`, such as `--features=catalog,orders`. Lowercase letters and digits. `auth` is taken by sign in |
 | Main aggregate of each feature | `--aggregate-<feature>` | The name without a trailing `s`, capitalized | The aggregate, a port named as its plural, the `Create` and `List` use cases, routes at `/api/<feature>` and a page at `/<feature>`, such as `--aggregate-catalog=Product` |
 
 `app` is the only starter: `Application.kt` starts Ktor and `Wiring.kt` picks an adapter for every port. `kernel` holds `DomainException` and has no dependencies, and `platform` holds settings, errors and the database. With `--auth`, sign in is a feature of its own in `features/auth`. Every feature gets an in-memory adapter, and an Exposed one when you chose Postgres. Use case tests, an `ApplicationTest` and an `ArchitectureTest` that checks the layer rules with Konsist come with it. [Hexagonal modules](https://nijasc.github.io/ktor-svelte/guide/hexagonal-modules) explains the layers, how a request flows through them, and how to add a feature.
@@ -714,7 +714,7 @@ In `build.gradle.kts`:
 <!-- x-release-please-start-version -->
 ```kotlin
 plugins {
-    id("io.github.nijasc.ktor-svelte") version "1.8.0"
+    id("io.github.nijasc.ktor-svelte") version "1.9.0"
 }
 ```
 <!-- x-release-please-end -->
@@ -802,7 +802,7 @@ The Gradle plugin adds the runtime for you. If you only want the library, withou
 
 <!-- x-release-please-start-version -->
 ```kotlin
-implementation("io.github.nijasc:ktor-svelte-server:1.8.0")
+implementation("io.github.nijasc:ktor-svelte-server:1.9.0")
 ```
 <!-- x-release-please-end -->
 
@@ -817,7 +817,7 @@ To keep Kotlin, Ktor and ktor-svelte on versions that are tested together, impor
 dependencyResolutionManagement {
     versionCatalogs {
         create("ktorSvelte") {
-            from("io.github.nijasc:ktor-svelte-catalog:1.8.0")
+            from("io.github.nijasc:ktor-svelte-catalog:1.9.0")
         }
     }
 }
@@ -878,17 +878,15 @@ my-app/
     src/test/kotlin/
       ApplicationTest.kt      the whole app with Wiring.inMemory()
       ArchitectureTest.kt     the layer rules, checked with Konsist
-  kernel/                     DomainException, no dependencies
-  platform/                   Env.kt, Errors.kt and, with Postgres, Database.kt
+  kernel/                     DomainException and, with sign in, UserId. No dependencies
+  platform/                   Settings.kt, Errors.kt, Env.kt, Database.kt with Postgres, Sessions.kt with sign in
   features/
     notes/
-      src/main/kotlin/
-        domain/               Note and its rules
-        application/          the Notes port, CreateNote and ListNotes
-        adapters/web/         routes and DTOs
-        adapters/persistence/ InMemoryNotes and, with Postgres, ExposedNotes
-      src/test/kotlin/        use case tests
-    auth/                     if you chose sign in: RegisterUser, SignIn, Users, PasswordHasher
+      domain/                 module: Note, NoteName and their rules
+      application/            module: the Notes port, CreateNote, ListNotes and their tests
+      adapters/               module: routes and DTOs in web, InMemoryNotes and, with Postgres,
+                              ExposedNotes in persistence, and NotesContract run against each
+    auth/                     if you chose sign in: the same three modules
   frontend/
     package.json
     vite.config.ts            generated by ktor-svelte
@@ -917,7 +915,7 @@ my-app/
   LICENSE                     if you chose a license
 ```
 
-With `--no-idea-ext`, the Kotlin files sit in package folders, such as `features/notes/src/main/kotlin/com/example/app/notes/domain/`, instead of directly in `src/main/kotlin`. See [Hexagonal modules](https://nijasc.github.io/ktor-svelte/guide/hexagonal-modules) for the rules between the layers.
+With `--no-idea-ext`, the Kotlin files sit in package folders, such as `features/notes/domain/src/main/kotlin/com/example/app/notes/domain/`, instead of directly in `src/main/kotlin`. See [Hexagonal modules](https://nijasc.github.io/ktor-svelte/guide/hexagonal-modules) for the rules between the layers.
 
 With `--no-hexagonal`, the backend is one module in the project root:
 
@@ -1005,29 +1003,36 @@ shop/
   app/                        the only starter
     Application.kt            main(), install(Svelte), each feature's routes
     Wiring.kt                 an adapter for every port, and the use cases
-  kernel/                     DomainException, no dependencies
-  platform/                   Env.kt, Errors.kt, Database.kt
+  kernel/                     DomainException and, with --auth, UserId. No dependencies
+  platform/                   Settings.kt, Errors.kt, Database.kt and, with --auth, Sessions.kt
   features/
     catalog/
-      domain/                 Product and its rules
-      application/            the Products port, CreateProduct and ListProducts
-      adapters/web/           ProductRoutes.kt with its DTOs
-      adapters/persistence/   InMemoryProducts and ExposedProducts
-    orders/
-    auth/                     with --auth: RegisterUser, SignIn, Users, PasswordHasher
+      domain/                 module: Product, ProductName and their rules
+      application/            module: the Products port, CreateProduct and ListProducts, and their tests
+      adapters/               module: ProductRoutes.kt with its DTOs in web, InMemoryProducts and
+                              ExposedProducts in persistence, and ProductsContract run against both
+    orders/                   domain, application and adapters modules
+    auth/                     with --auth: domain, application and adapters modules
   build-logic/                kotlin-conventions and ktor-routes-conventions
   frontend/                   with a page per feature, such as /catalog
 ```
 
-Every feature is one Gradle module with a package per layer. There is no `src/main/kotlin` in the project root: `app` is the only module that starts anything.
+Every feature is three Gradle modules, `:features:catalog:domain`, `:features:catalog:application` and `:features:catalog:adapters`, and each one only has the module below it on its classpath. Gradle enforces the layers: `domain` has no Ktor and no Exposed, so an `io.ktor` import there does not compile, and `application` cannot see an adapter. There is no `src/main/kotlin` in the project root: `app` is the only module that starts anything.
+
+| Module | Depends on |
+|---|---|
+| `features:catalog:domain` | `kernel` |
+| `features:catalog:application` | `features:catalog:domain`, and in its tests `features:catalog:adapters` for the in-memory adapter |
+| `features:catalog:adapters` | `features:catalog:application`, `platform` |
+| `app` | every feature's `adapters` |
 
 | Module or layer | Holds | May use |
 |---|---|---|
-| `kernel` | `DomainException` and other pure building blocks | Nothing |
+| `kernel` | `DomainException`, `UserId` and other pure building blocks | Nothing |
 | `domain` | Aggregates, value objects and their rules | `kernel` |
 | `application` | Use cases and the ports they need | `domain`, `kernel` |
 | `adapters` | Routes, DTOs, database code, clients for other systems | Its own feature, `platform` |
-| `platform` | Settings, error responses, the database connection | `kernel`, Ktor, Exposed |
+| `platform` | Settings, error responses, the database connection, the session | `kernel`, Ktor, Exposed |
 | `app` | `Wiring.kt` and `Application.kt` | Every module |
 
 `kernel` has no dependencies at all, so it can never pull Ktor or Exposed into the domain.
@@ -1058,7 +1063,63 @@ interface Products {
 }
 ```
 
-The aggregate checks its own rules and throws `DomainException` when one is broken. `platform` answers it with 422, so the domain never knows about HTTP status codes. New ids are `kotlin.uuid.Uuid`, which the convention plugin opts in to for every module.
+Values with rules of their own are value classes that check themselves when they are created, so a `Product` can never hold a blank name:
+
+```kotlin
+@JvmInline
+value class ProductName(
+    val value: String,
+) {
+    init {
+        if (value.isBlank()) throw DomainException.Invalid("A product needs a name.")
+        if (value.length > MAX_LENGTH) throw DomainException.Invalid("The name of a product has at most $MAX_LENGTH characters.")
+    }
+
+    companion object {
+        const val MAX_LENGTH = 200
+    }
+}
+```
+
+`DomainException` in `kernel` is sealed, and `platform` answers each kind with its status, so the domain never knows about HTTP:
+
+| Kind | Status | Thrown when |
+|---|---|---|
+| `DomainException.Invalid` | 422 | A rule of the domain is broken |
+| `DomainException.NotFound` | 404 | The thing asked for does not exist |
+| `DomainException.Conflict` | 409 | It clashes with what exists, such as a taken username |
+| `DomainException.Forbidden` | 403 | The user may not do it |
+
+The DTO in `adapters/web` still carries `@JsonSchema` limits taken from the domain, such as `ProductName.MAX_LENGTH`, so the browser checks the same rules before it sends anything. New ids are `kotlin.uuid.Uuid`, which the convention plugin opts in to for every module.
+
+## Owners and sessions
+
+With `--auth`, every aggregate belongs to the user who created it. The routes sit in `authenticate(SESSION)`, the use cases take the `UserId`, and the port only returns what that owner has:
+
+```kotlin
+authenticate(SESSION) {
+    route("/api/catalog") {
+        get {
+            call.respond(listProducts(call.userId()).map { it.toView() })
+        }
+    }
+}
+```
+
+Features must not depend on each other, so the session lives in `platform`, not in `auth`. `platform/Sessions.kt` installs the signed session cookie and offers `call.userId()`, `call.startSession(...)` and `call.endSession()`. The `auth` feature only checks passwords and starts or ends sessions. `UserId` lives in `kernel`, so every domain can name an owner.
+
+## Settings
+
+`platform/Settings.kt` reads every setting once at start with ktor-svelte's [`environment { }`](https://nijasc.github.io/ktor-svelte/features/runtime-config#environment-variables), from the environment and then the nearest `.env`. A missing or wrong variable stops the app with a table of everything to fix, and `main()` hands each module the settings it needs:
+
+```kotlin
+fun main() {
+    val settings = Settings.fromEnvironment()
+    embeddedServer(Netty, port = settings.port) { module(settings) }.start(wait = true)
+}
+```
+
+`svelteGenerateTs` and `svelteVerifyTs` start the app without a `.env` in CI, and `environment { }` lets them through, so only a real start fails on a missing setting. Add a new setting to `Settings.kt`, and to `.env.example`.
 
 ## How a request flows
 
@@ -1123,7 +1184,7 @@ fun Application.app(wiring: Wiring) {
 }
 ```
 
-Tests call `app(Wiring.inMemory())`, so they run the whole app without a database.
+Tests call `app(Wiring.inMemory())`, so they run the whole app without a database. With `--auth`, `app` also takes the session settings, so a test can turn off secure cookies.
 
 ## Talking between features
 
@@ -1140,7 +1201,7 @@ Features never depend on each other. When orders needs a product name, give orde
 
 ## The TypeScript client sees every module
 
-`generateTs` builds the client from Ktor's OpenAPI model, and the request and response types come from Ktor's compiler plugin. That plugin normally comes with the Ktor Gradle plugin, which also adds the `application` plugin and a fat JAR to whatever module applies it. So feature modules apply `ktor-routes-conventions` from `build-logic` instead. It adds only the compiler plugin, with the same OpenAPI options as the app:
+`generateTs` builds the client from Ktor's OpenAPI model, and the request and response types come from Ktor's compiler plugin. That plugin normally comes with the Ktor Gradle plugin, which also adds the `application` plugin and a fat JAR to whatever module applies it. So `adapters` modules apply `ktor-routes-conventions` from `build-logic` instead. It adds only the compiler plugin, with the same OpenAPI options as the app:
 
 ```kotlin
 plugins {
@@ -1148,6 +1209,7 @@ plugins {
 }
 
 dependencies {
+    api(projects.features.catalog.application)
     api(projects.platform)
 }
 ```
@@ -1156,9 +1218,9 @@ Put a route in a module without it, and its request and response types are missi
 
 ## Add a feature
 
-1. Copy `features/notes` to `features/billing`, and rename the package and the classes.
-2. Add `":features:billing"` to `include(...)` in `settings.gradle.kts`.
-3. Add `implementation(projects.features.billing)` to `app/build.gradle.kts`.
+1. Copy `features/notes` with its three modules to `features/billing`, and rename the packages, the classes and the `projects.features.notes` accessors in the three build files.
+2. Add `include(":features:billing:domain", ":features:billing:application", ":features:billing:adapters")` to `settings.gradle.kts`.
+3. Add `implementation(projects.features.billing.adapters)` to `app/build.gradle.kts`.
 4. Build its use cases in `Wiring.kt` and add its routes in `Application.kt`.
 5. Add a page in `frontend/src/routes/billing`.
 
@@ -1166,7 +1228,24 @@ Modules depend on each other through type-safe project accessors and on librarie
 
 ## Tests
 
-Use cases need neither Ktor nor a database, so their tests use the in-memory adapters, as `CreateNoteTest` shows. `ApplicationTest` drives the whole app with Ktor's `testApplication`. Test the app with the frontend as in [Checks and tooling](https://nijasc.github.io/ktor-svelte/guide/checks-and-tooling).
+Use cases need neither Ktor nor a database, so their tests use the in-memory adapters, as `CreateNoteTest` shows. `ApplicationTest` drives the whole app with Ktor's `testApplication`.
+
+Every adapter of a port must behave the same, so the tests for a port are written once, as an abstract contract, and run against each adapter:
+
+```kotlin
+abstract class ProductsContract {
+    protected abstract fun empty(): Products
+
+    @Test
+    fun `an added product comes back`() = runBlocking { ... }
+}
+
+class InMemoryProductsTest : ProductsContract() {
+    override fun empty(): Products = InMemoryProducts()
+}
+```
+
+With Postgres, `ExposedProductsTest` runs the same contract against a real database in [Testcontainers](https://testcontainers.com). It is skipped when Docker is not running, so `./gradlew check` still works without it. Test the app with the frontend as in [Checks and tooling](https://nijasc.github.io/ktor-svelte/guide/checks-and-tooling).
 
 Source: https://nijasc.github.io/ktor-svelte/guide/multiple-frontends
 
@@ -15623,6 +15702,7 @@ What each release was built and tested with, read from the release's tagged sour
 
 | ktor-svelte | Ktor | Kotlin | JVM | Gradle tested | SvelteKit |
 |---|---|---|---|---|---|
+| 1.9.0 | 3.6+ (tested 3.6.1) | 2.3+ (built with 2.4.21) | 17+ | 8.14.6, 9.9.2 | 3.x (tested 3.1.1) |
 | 1.8.0 | 3.6+ (tested 3.6.1) | 2.3+ (built with 2.4.21) | 17+ | 8.14.6, 9.9.2 | 3.x (tested 3.1.1) |
 | 1.7.0 | 3.6+ (tested 3.6.1) | 2.3+ (built with 2.4.21) | 17+ | 8.14.6, 9.9.2 | 3.x (tested 3.1.1) |
 | 1.6.0 | 3.6+ (tested 3.6.1) | 2.3+ (built with 2.4.21) | 17+ | 8.14.6, 9.9.2 | 3.x (tested 3.1.1) |
