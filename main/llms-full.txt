@@ -1795,7 +1795,8 @@ get("/api/notes/{id}/summary") {
 |---|---|
 | `String` | Any text |
 | `Int`, `Long` | A whole number that fits the type |
-| `java.util.UUID` | A UUID in its usual 36 character form |
+| `kotlin.uuid.Uuid` | A UUID in its usual 36 character form, in any letter case |
+| `java.util.UUID` | The same, for code that still uses the Java type |
 | An enum | One of its names, in any letter case |
 
 - A value that does not fit, such as `/api/notes/abc`, is answered with 404 before the route does any work, because nothing is at that address.
@@ -14630,7 +14631,7 @@ get("/api/notes/{id}") {
 |---|---|
 | `String` | The text as it is |
 | `Int`, `Long` | A whole number |
-| `UUID` | A UUID |
+| `Uuid` | A UUID, as `kotlin.uuid.Uuid`. `java.util.UUID` works too |
 | An enum | A constant by name, in any case |
 
 A value that does not fit, such as `/api/notes/abc`, ends the request with Ktor's `NotFoundException`: the address names nothing, so the answer is 404, through your `StatusPages` if you have one. Asking for a parameter the route's path does not have, or for a type it cannot read, is a mistake in the route and fails with a 500 that says so.
@@ -15501,6 +15502,7 @@ What each release was built and tested with, read from the release's tagged sour
 | ktor-svelte | Ktor | Kotlin | JVM | Gradle tested | SvelteKit |
 |---|---|---|---|---|---|
 | main (unreleased) | 3.6+ (tested 3.6.1) | 2.3+ (built with 2.4.21) | 17+ | 8.14.6, 9.9.2 | 3.x (tested 3.1.1) |
+| 1.7.0 | 3.6+ (tested 3.6.1) | 2.3+ (built with 2.4.21) | 17+ | 8.14.6, 9.9.2 | 3.x (tested 3.1.1) |
 | 1.6.0 | 3.6+ (tested 3.6.1) | 2.3+ (built with 2.4.21) | 17+ | 8.14.6, 9.9.2 | 3.x (tested 3.1.1) |
 | 1.5.0 | 3.6+ (tested 3.6.1) | 2.3+ (built with 2.4.21) | 17+ | 8.14.6, 9.9.1 | 3.x (tested 3.1.1) |
 | 1.4.0 | 3.6+ (tested 3.6.1) | 2.3+ (built with 2.4.21) | 17+ | 8.14.6, 9.9.1 | 3.x (tested 3.1.1) |
