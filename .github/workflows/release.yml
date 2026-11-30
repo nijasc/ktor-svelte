@@ -35,7 +35,33 @@ jobs:
       - name: Remove entries that are listed twice
         run: |
           gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json body --jq .body > notes.md
-          awk '{ key = $0; sub(/ \(\[[0-9a-f]+\]\(.*$/, "", key); if ($0 ~ /^\* / && seen[key]++) next; print }' notes.md > tidy.md
+          ellipsis="$(printf '\342\200\246')"
+          awk -v ellipsis="$ellipsis" '
+            {
+              lines[NR] = $0
+              key = $0
+              sub(/ \(\[[0-9a-f]+\]\(.*$/, "", key)
+              cut[NR] = 0
+              if (length(key) > length(ellipsis) && substr(key, length(key) - length(ellipsis) + 1) == ellipsis) {
+                key = substr(key, 1, length(key) - length(ellipsis))
+                cut[NR] = 1
+              }
+              keys[NR] = key
+            }
+            END {
+              for (i = 1; i <= NR; i++) {
+                drop = 0
+                if (lines[i] ~ /^\* /) {
+                  for (j = 1; j <= NR; j++) {
+                    if (j == i || lines[j] !~ /^\* /) continue
+                    if (keys[j] == keys[i] && !cut[j] && (cut[i] || j < i)) drop = 1
+                    if (cut[i] && !cut[j] && length(keys[j]) > length(keys[i]) && index(keys[j], keys[i]) == 1) drop = 1
+                  }
+                }
+                if (!drop) print lines[i]
+              }
+            }
+          ' notes.md > tidy.md
           test -s tidy.md
           gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --notes-file tidy.md
 
