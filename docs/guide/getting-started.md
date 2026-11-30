@@ -41,7 +41,7 @@ On Windows, run `gradlew.bat svelteDevAll`. If you chose Postgres, start it firs
 The first page of the new app lists what was set up for the answers you gave, each with a link to its docs, and what to do next. Try this:
 
 - Edit `frontend/src/routes/+page.svelte` and save: the page updates without a reload.
-- Open `http://localhost:8080/api/hello`: that answer comes from `Application.kt`.
+- Open `http://localhost:8080/notes`: that page lists and adds notes through the typed client, and the `notes` feature in `features/notes` answers it.
 - Click the **API** button in the corner of the page to see every call the app answers.
 - Change a route in Kotlin and save: the app restarts, and the typed client in `frontend/src/lib/api` follows.
 
@@ -57,18 +57,18 @@ When something looks off, run `./gradlew svelteDoctor`.
 | DaisyUI, Tailwind, Lucide | `--daisy`, `--tailwind`, `--lucide` | yes | Configured in `build.gradle.kts` |
 | i18n | `--i18n`, `--locales`, `--locale-strategy` | no | Message files and the chosen strategy |
 | Sign in | `--auth` | no | Cookie sessions, hashed passwords, routes, and login and account pages |
-| Postgres | `--database` | no | Exposed, HikariCP, `compose.yaml` and a small example table |
-| Flyway, only with Postgres | `--flyway` | yes | Migrations in `src/main/resources/db/migration`, and [`generateMigrations`](dev-workflow.md#generate-a-migration) to write the next one from your tables |
+| Postgres | `--database` | no | Exposed, HikariCP and `compose.yaml`. With hexagonal modules every feature gets an `Exposed` adapter next to its in-memory one, otherwise a small example table |
+| Flyway, only with Postgres | `--flyway` | yes | Migrations in `app/src/main/resources/db/migration`, or `src/main/resources/db/migration` without hexagonal modules, and [`generateMigrations`](dev-workflow.md#generate-a-migration) to write the next one from your tables |
 | Dates and times, only with Postgres | `--exposed-time` | yes | Exposed's date and time module, for `timestamp`, `date` and `datetime` columns that read and write `kotlin.time.Instant` and kotlinx-datetime values. The example table gets an `at` timestamp |
-| No package folders | `--idea-ext` | yes | Kotlin files directly in `src/main/kotlin`, and IntelliJ knows the package through the `idea-ext` plugin |
-| Hexagonal modules | `--hexagonal` | no | A domain driven, multi-module backend. See [Hexagonal modules](#hexagonal-modules) |
+| No package folders | `--idea-ext` | yes | Kotlin files directly in each module's `src/main/kotlin`, and IntelliJ knows the package through the `idea-ext` plugin |
+| Hexagonal modules | `--hexagonal` | yes | `app`, `kernel`, `platform` and one module per feature, with use cases, ports and adapters. `--no-hexagonal` keeps one module. See [Hexagonal modules](#hexagonal-modules) |
 | Convention plugin, asked only without hexagonal modules | `--conventions` | no | `build-logic` with shared Kotlin and ktlint setup, for multi-module projects |
 | Dockerfile | `--docker` | yes | A multi-stage build that runs the JAR as a non-root user |
 | GitHub Actions | `--github-actions` | yes | A CI workflow with Actions pinned to commit SHAs |
 | release-please, only with GitHub Actions | `--release-please` | no | A release workflow that keeps a release pull request open, and a `version.txt` that sets the Gradle `version` |
 | Conventional Commits | `--conventional-commits` | yes with release-please, otherwise no | A `commit-msg` hook in `.githooks` that rejects other messages |
 | Dependabot | `--dependabot` | no | `.github/dependabot.yml` with weekly, grouped updates for Gradle, the frontend packages and, with GitHub Actions, the Actions |
-| Agentic usage | `--agents` | yes | An `AGENTS.md` written for the answers you gave: commands, layout, how backend and frontend fit, generated files, conventions and a checklist. Also a `CLAUDE.md` that imports it and a `.claude/settings.json` that allows the Gradle and package manager commands and keeps `.env` unread |
+| Agentic usage | `--agents` | yes | An `AGENTS.md` written for the answers you gave: commands, layout, how backend and frontend fit, generated files, conventions and a checklist. Also a `CLAUDE.md` that imports it and a `.claude/settings.json` that allows the Gradle and package manager commands and keeps `.env` unread. With `--no-agents`, the build also sets `agentsGuide = false`, so ktor-svelte writes no `AGENTS.md` into the frontend either |
 | Railway, then when to deploy | `--railway`, `--deploy-on`, `--deploy-branch` | no, then `release` with release-please or `main` otherwise | Infrastructure as code in `.railway/railway.ts` and workflows that deploy on each release, each push to `main` or each push to another branch. See [Railway](deployment.md#from-the-setup-script) |
 | Git repository, only if git is installed | `--git` | yes | `git init` |
 | IntelliJ live templates | `--live-templates` | yes | Installs `ksget`, `ksapi` and the other ktor-svelte live templates into every IntelliJ IDEA and WebStorm on the machine |
@@ -78,16 +78,24 @@ DaisyUI includes Tailwind, so with `--daisy` the Tailwind question is skipped. T
 
 ### Hexagonal modules
 
-With `--hexagonal`, the backend is split into bounded contexts, and the script asks how:
+Hexagonal modules are on by default. The script asks for the features:
 
 | Question | Flag | Default | What you get |
 |---|---|---|---|
-| Bounded contexts | `--contexts` | `orders` | One context per name, such as `--contexts=catalog,orders`. Lowercase letters and digits |
-| Main aggregate of each context | `--aggregate-<context>` | The name without a trailing `s`, capitalized | An aggregate, a repository port, a service and `/api/<context>`, such as `--aggregate-catalog=Product` |
-| Modules per context | `--module-layout` | `layers` | `layers` makes `domain`, `application` and `adapters` modules, so Gradle keeps each layer from seeing the one above it. `single` makes one module with a package per layer |
-| Shared kernel | `--shared-kernel` | no | A `shared-kernel` module with `DomainException`, which the app answers with 422 |
+| Features | `--features` | `notes` | One module per name in `features/`, such as `--features=catalog,orders`. Lowercase letters and digits. `auth` is taken by sign in |
+| Main aggregate of each feature | `--aggregate-<feature>` | The name without a trailing `s`, capitalized | The aggregate, a port named as its plural, the `Create` and `List` use cases, routes at `/api/<feature>` and a page at `/<feature>`, such as `--aggregate-catalog=Product` |
 
-The root project starts the app and wires the contexts together in `Application.kt`. The repository adapter uses Exposed when you chose Postgres, and keeps data in memory otherwise. Modules depend on each other through type-safe project accessors such as `projects.ordersDomain`, and every library and plugin version comes from `gradle/libs.versions.toml`. Modules with routes apply `ktor-routes-conventions` from `build-logic`, which adds Ktor's OpenAPI compiler plugin, so `generateTs` sees their request and response types. [Hexagonal modules](hexagonal-modules.md) explains the layers, how a request flows through them, and how to add a context.
+`app` is the only starter: `Application.kt` starts Ktor and `Wiring.kt` picks an adapter for every port. `kernel` holds `DomainException` and has no dependencies, and `platform` holds settings, errors and the database. With `--auth`, sign in is a feature of its own in `features/auth`. Every feature gets an in-memory adapter, and an Exposed one when you chose Postgres. Use case tests, an `ApplicationTest` and an `ArchitectureTest` that checks the layer rules with Konsist come with it. [Hexagonal modules](hexagonal-modules.md) explains the layers, how a request flows through them, and how to add a feature.
+
+### Try the main branch
+
+To try what is on `main` before it is released, pass `--version=main`:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/nijasc/ktor-svelte/main/scripts/setup.sh | sh -s -- --version=main
+```
+
+The script clones `main` into `~/.ktor-svelte/main`, or updates that clone, publishes it to your local Maven repository as `main-SNAPSHOT`, and creates a project that uses that version through `mavenLocal()`. It needs git. Run it again to pick up newer commits on `main`.
 
 Every project also gets a Gradle version catalog, JSON and typed error responses, ktlint, ESLint and Prettier, a `README.md`, a `.env.example` and a `.gitignore`. With sign in or Postgres, it also gets a `.env` with random secrets, which is not committed. [Project structure](project-structure.md) shows where everything lives.
 

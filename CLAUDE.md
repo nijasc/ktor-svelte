@@ -27,7 +27,7 @@ Gradle plugin and Ktor library that serve a SvelteKit `adapter-static` build fro
 - `examples/showcase/`: team board with sessions, roles, a database, uploads, search and i18n. It uses every feature and is the click-through target.
 - Examples are separate Gradle builds that consume the root build through `includeBuild`, and double as end-to-end test fixtures.
 - `.run/`: shared IntelliJ run configurations.
-- `scripts/`: project setup. `Setup.java` holds all logic, and the two scripts only find the latest release and run it.
+- `scripts/`: project setup. `Setup.java` holds all logic, and the two scripts only find the latest release, or take `--version`, and run it. `--version=main` publishes the `main` branch to mavenLocal as `main-SNAPSHOT` for testing.
 - `ide/`: workspace build that IntelliJ links. It includes the root and the examples. It must stay outside the root build, because Gradle rejects the include cycle otherwise.
 
 ## Commands

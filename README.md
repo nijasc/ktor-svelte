@@ -85,7 +85,7 @@ It asks a few questions, and you can press Enter for the defaults. Then start it
 | Flyway, only with Postgres | `--flyway` | yes | Migrations in `src/main/resources/db/migration` |
 | Dates and times, only with Postgres | `--exposed-time` | yes | Exposed's date and time module, for `timestamp`, `date` and `datetime` columns with `kotlin.time.Instant` and kotlinx-datetime |
 | No package folders | `--idea-ext` | yes | Kotlin files directly in `src/main/kotlin`, and IntelliJ knows the package through the `idea-ext` plugin |
-| Hexagonal modules | `--hexagonal` | no | Bounded contexts split into domain, application and adapter modules. It asks for the contexts, their aggregates, the module layout and a shared kernel |
+| Hexagonal modules | `--hexagonal` | yes | `app`, `kernel`, `platform` and one module per feature, with use cases, ports and adapters. It asks for the features and their aggregates |
 | Convention plugin, asked only without hexagonal modules | `--conventions` | no | `build-logic` with shared Kotlin and ktlint setup, for multi-module projects |
 | Dockerfile | `--docker` | yes | A multi-stage build that runs the JAR as a non-root user |
 | GitHub Actions | `--github-actions` | yes | A CI workflow with Actions pinned to commit SHAs |

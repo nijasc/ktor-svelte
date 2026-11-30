@@ -61,6 +61,12 @@ Package versions for `svelteSync` are in `libraries/LibrarySpec.kt`, and the Dai
 java scripts/Setup.java --local-build=. --yes --name=demo
 ```
 
+`--local-build` includes this checkout as a composite build. To try what is on `main` the way a user would, without cutting a release, use `--version=main`. It clones `main` into `~/.ktor-svelte/main`, publishes it to the local Maven repository as `main-SNAPSHOT`, and points the new project at `mavenLocal()`:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/nijasc/ktor-svelte/main/scripts/setup.sh | sh -s -- --version=main
+```
+
 ## Tests
 
 | Layer | Command | What it proves |

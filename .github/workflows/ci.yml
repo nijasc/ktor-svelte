@@ -173,30 +173,36 @@ jobs:
         run: |
           repository="$PWD"
           cd "$RUNNER_TEMP"
-          java "$repository/scripts/Setup.java" "--local-build=$repository" --yes --name=full --license=MIT --license-holder=CI --i18n --locales=en,de --locale-strategy=UrlPrefix --auth --database --exposed-time --conventions --dependabot --no-git
+          java "$repository/scripts/Setup.java" "--local-build=$repository" --yes --name=full --license=MIT --license-holder=CI --i18n --locales=en,de --locale-strategy=UrlPrefix --auth --database --exposed-time --no-hexagonal --conventions --dependabot --no-git
           cd full
           ./gradlew check buildFatJar svelteCheck
           ./gradlew svelteRun --script=lint
-      - name: Create a hexagonal multi-module project and build it
+      - name: Create a hexagonal project with several features and build it
         shell: bash
         run: |
           repository="$PWD"
           cd "$RUNNER_TEMP"
-          java "$repository/scripts/Setup.java" "--local-build=$repository" --yes --name=hexagon --hexagonal --contexts=catalog,orders --aggregate-catalog=Product --shared-kernel --database --auth --release-please --no-live-templates --no-git
+          java "$repository/scripts/Setup.java" "--local-build=$repository" --yes --name=hexagon --features=catalog,orders --aggregate-catalog=Product --database --auth --release-please --no-live-templates --no-git
           cd hexagon
           ./gradlew check buildFatJar svelteCheck
           ./gradlew svelteRun --script=lint
-          test -f build/libs/hexagon-all.jar
+          test -f app/build/libs/hexagon-all.jar
+          test ! -e src
+          test -f features/catalog/src/main/kotlin/application/CreateProduct.kt
+          test -f features/auth/src/main/kotlin/application/SignIn.kt
+          test -f frontend/src/routes/catalog/+page.svelte
+          test -f .idea/modules/frontend.iml
           grep -q '"/api/catalog"' frontend/src/lib/api/openapi.json
-      - name: Create a hexagonal project with one module per context and build it
+      - name: Create a hexagonal project with package folders and build it
         shell: bash
         run: |
           repository="$PWD"
           cd "$RUNNER_TEMP"
-          java "$repository/scripts/Setup.java" "--local-build=$repository" --yes --name=contexts --hexagonal --contexts=billing,orders --module-layout=single --no-idea-ext --conventional-commits --no-live-templates --no-git
-          cd contexts
+          java "$repository/scripts/Setup.java" "--local-build=$repository" --yes --name=features --features=billing,orders --no-idea-ext --no-generate-ts --conventional-commits --no-live-templates --no-git
+          cd features
           ./gradlew check buildFatJar svelteCheck
           ./gradlew svelteRun --script=lint
+          test -f features/billing/src/main/kotlin/com/example/app/billing/domain/Billing.kt
       - name: Create a project that deploys to Railway and check its infrastructure code
         shell: bash
         run: |
@@ -206,18 +212,22 @@ jobs:
           cd railway
           ./gradlew check buildFatJar
           test -f Dockerfile
+          test -f package.json
+          test ! -e .railway/package.json
           grep -q "branches: \[production\]" .github/workflows/deploy.yml
-          cd .railway
+          grep -q "## Deploy to Railway" README.md
           bun install
-          bunx -p typescript@5.9.3 tsc --noEmit --strict --module nodenext --moduleResolution nodenext --target es2022 --skipLibCheck railway.ts
+          bunx -p typescript@5.9.3 tsc --noEmit --strict --module nodenext --moduleResolution nodenext --target es2022 --skipLibCheck .railway/railway.ts
+          bun -e "const define = (await import('./.railway/railway.ts')).default; const project = define({ environment: 'production' }); const app = project.resources.find((resource) => resource.address === 'service.railway'); if (app?.deploy?.healthcheckPath !== '/_ktor-svelte/health' || app.variables.DATABASE_URL?.resource !== 'database.postgres') process.exit(1)"
       - name: Preview a project without writing it
         shell: bash
         run: |
           repository="$PWD"
           cd "$RUNNER_TEMP"
-          java "$repository/scripts/Setup.java" "--local-build=$repository" --dry-run --yes --name=preview --hexagonal --auth | tee preview.log
+          java "$repository/scripts/Setup.java" "--local-build=$repository" --dry-run --yes --name=preview --auth | tee preview.log
           grep -q "Nothing was written" preview.log
-          grep -q "OrderRoutes.kt" preview.log
+          grep -q "CreateNote.kt" preview.log
+          grep -q "SignIn.kt" preview.log
           test ! -e preview
       - name: Create a project with no options and build it
         shell: bash
@@ -228,6 +238,8 @@ jobs:
           cd small
           ./gradlew check buildFatJar svelteCheck
           ./gradlew svelteRun --script=lint
+          grep -q "agentsGuide = false" app/build.gradle.kts
+          test ! -e frontend/src/lib/ktor-svelte/AGENTS.md
       - name: Upgrade a project created by release 0.12.0
         shell: bash
         run: |
