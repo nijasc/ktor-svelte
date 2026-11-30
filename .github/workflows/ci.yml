@@ -189,9 +189,9 @@ jobs:
           ./gradlew svelteRun --script=lint
           test -f app/build/libs/hexagon-all.jar
           test ! -e src
-          test -f features/catalog/src/main/kotlin/application/CreateProduct.kt
-          test -f features/auth/src/main/kotlin/application/SignIn.kt
-          test -f features/catalog/src/test/kotlin/adapters/persistence/ProductsContract.kt
+          test -f features/catalog/application/src/main/kotlin/CreateProduct.kt
+          test -f features/auth/application/src/main/kotlin/SignIn.kt
+          test -f features/catalog/adapters/src/test/kotlin/persistence/ProductsContract.kt
           test -f platform/src/main/kotlin/Sessions.kt
           test -f frontend/src/routes/catalog/+page.svelte
           test -f .idea/modules/frontend.iml
@@ -205,7 +205,7 @@ jobs:
           cd features
           ./gradlew check buildFatJar svelteCheck
           ./gradlew svelteRun --script=lint
-          test -f features/billing/src/main/kotlin/com/example/app/billing/domain/Billing.kt
+          test -f features/billing/domain/src/main/kotlin/com/example/app/billing/domain/Billing.kt
       - name: Create a project that deploys to Railway and check its infrastructure code
         shell: bash
         run: |

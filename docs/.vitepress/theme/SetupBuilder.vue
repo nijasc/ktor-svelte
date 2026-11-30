@@ -257,7 +257,7 @@ const summary = computed(() => {
     items.push(`Backend: ${backend.length ? backend.join(', ') : 'Ktor with JSON and typed errors'}`);
     if (form.hexagonal) {
         const features = featureNames.value.map((feature) => `${feature} (${aggregateOf(feature)})`).join(', ');
-        items.push(`Hexagonal feature modules: ${features}${form.auth ? ', auth' : ''}, with app, kernel, platform and a convention plugin in build-logic`);
+        items.push(`Hexagonal feature modules: ${features}${form.auth ? ', auth' : ''}, each split into domain, application and adapters modules, with app, kernel, platform and a convention plugin in build-logic`);
     } else {
         items.push(`One module${form.conventions ? ', with a convention plugin in build-logic' : ''}`);
     }
@@ -314,6 +314,11 @@ const createdFiles = computed(() => {
             const root = `${module}/src/${test ? 'test' : 'main'}/kotlin`;
             return relative ? `${root}/${relative.replace(/\./g, '/')}` : root;
         };
+        const layer = (feature: string, base: string, name: string, test = false) => {
+            const [module, ...rest] = name.split('.');
+            return kotlin(`${feature}/${module}`, `${base}.${module}`, rest.join('.'), test);
+        };
+        const layerBuilds = (feature: string) => ['domain', 'application', 'adapters'].map((module) => `${feature}/${module}/build.gradle.kts`);
         const app = kotlin('app', form.package, '');
         const appTest = kotlin('app', form.package, '', true);
         files.push('app/build.gradle.kts', `${app}/Application.kt`, `${app}/Wiring.kt`, `${appTest}/ApplicationTest.kt`, `${appTest}/ArchitectureTest.kt`);
@@ -329,14 +334,14 @@ const createdFiles = computed(() => {
             const base = `${form.package}.${feature}`;
             const aggregate = aggregateOf(feature);
             const port = plural(aggregate);
-            const application = kotlin(module, base, 'application');
-            const persistence = kotlin(module, base, 'adapters.persistence');
-            files.push(`${module}/build.gradle.kts`, `${kotlin(module, base, 'domain')}/${aggregate}.kt`);
+            const application = layer(module, base, 'application');
+            const persistence = layer(module, base, 'adapters.persistence');
+            files.push(...layerBuilds(module), `${layer(module, base, 'domain')}/${aggregate}.kt`);
             files.push(`${application}/${port}.kt`, `${application}/Create${aggregate}.kt`, `${application}/List${port}.kt`);
-            files.push(`${kotlin(module, base, 'adapters.web')}/${aggregate}Routes.kt`, `${persistence}/InMemory${port}.kt`);
+            files.push(`${layer(module, base, 'adapters.web')}/${aggregate}Routes.kt`, `${persistence}/InMemory${port}.kt`);
             if (on('database')) files.push(`${persistence}/Exposed${port}.kt`);
-            files.push(`${kotlin(module, base, 'application', true)}/Create${aggregate}Test.kt`);
-            const contracts = kotlin(module, base, 'adapters.persistence', true);
+            files.push(`${layer(module, base, 'application', true)}/Create${aggregate}Test.kt`);
+            const contracts = layer(module, base, 'adapters.persistence', true);
             files.push(`${contracts}/${port}Contract.kt`, `${contracts}/InMemory${port}Test.kt`);
             if (on('database')) files.push(`${contracts}/Exposed${port}Test.kt`);
             files.push(`frontend/src/routes/${feature}/+page.svelte`);
@@ -344,15 +349,15 @@ const createdFiles = computed(() => {
         if (on('auth')) {
             const module = 'features/auth';
             const base = `${form.package}.auth`;
-            const application = kotlin(module, base, 'application');
-            const persistence = kotlin(module, base, 'adapters.persistence');
-            files.push(`${module}/build.gradle.kts`, `${kotlin(module, base, 'domain')}/User.kt`);
+            const application = layer(module, base, 'application');
+            const persistence = layer(module, base, 'adapters.persistence');
+            files.push(...layerBuilds(module), `${layer(module, base, 'domain')}/User.kt`);
             files.push(`${application}/Users.kt`, `${application}/PasswordHasher.kt`, `${application}/RegisterUser.kt`, `${application}/SignIn.kt`);
-            files.push(`${kotlin(module, base, 'adapters.web')}/AuthRoutes.kt`, `${kotlin(module, base, 'adapters.security')}/Pbkdf2PasswordHasher.kt`);
+            files.push(`${layer(module, base, 'adapters.web')}/AuthRoutes.kt`, `${layer(module, base, 'adapters.security')}/Pbkdf2PasswordHasher.kt`);
             files.push(`${persistence}/InMemoryUsers.kt`);
             if (on('database')) files.push(`${persistence}/ExposedUsers.kt`);
-            files.push(`${kotlin(module, base, 'application', true)}/SignInTest.kt`);
-            const contracts = kotlin(module, base, 'adapters.persistence', true);
+            files.push(`${layer(module, base, 'application', true)}/SignInTest.kt`);
+            const contracts = layer(module, base, 'adapters.persistence', true);
             files.push(`${contracts}/UsersContract.kt`, `${contracts}/InMemoryUsersTest.kt`);
             if (on('database')) files.push(`${contracts}/ExposedUsersTest.kt`);
         }
@@ -581,7 +586,7 @@ async function copy(which: string, text: string) {
                     <label class="choice" :class="{ on: form.hexagonal }">
                         <input v-model="form.hexagonal" type="radio" :value="true" />
                         <span class="card-label">Hexagonal modules</span>
-                        <span class="card-hint">Hexagonal feature modules: <code>app</code>, <code>kernel</code>, <code>platform</code> and one module per feature, with use cases, ports and adapters.</span>
+                        <span class="card-hint">Hexagonal feature modules: <code>app</code>, <code>kernel</code>, <code>platform</code> and <code>domain</code>, <code>application</code> and <code>adapters</code> modules per feature, with use cases, ports and adapters.</span>
                     </label>
                 </div>
                 <template v-if="form.hexagonal">

@@ -61,7 +61,7 @@ When something looks off, run `./gradlew svelteDoctor`.
 | Flyway, only with Postgres | `--flyway` | yes | Migrations in `app/src/main/resources/db/migration`, or `src/main/resources/db/migration` without hexagonal modules, and [`generateMigrations`](dev-workflow.md#generate-a-migration) to write the next one from your tables |
 | Dates and times, only with Postgres | `--exposed-time` | yes | Exposed's date and time module, for `timestamp`, `date` and `datetime` columns that read and write `kotlin.time.Instant` and kotlinx-datetime values. The example table gets an `at` timestamp |
 | No package folders | `--idea-ext` | yes | Kotlin files directly in each module's `src/main/kotlin`, and IntelliJ knows the package through the `idea-ext` plugin |
-| Hexagonal modules | `--hexagonal` | yes | `app`, `kernel`, `platform` and one module per feature, with use cases, ports and adapters. `--no-hexagonal` keeps one module. See [Hexagonal modules](#hexagonal-modules) |
+| Hexagonal modules | `--hexagonal` | yes | `app`, `kernel`, `platform`, and `domain`, `application` and `adapters` modules per feature. `--no-hexagonal` keeps one module. See [Hexagonal modules](#hexagonal-modules) |
 | Convention plugin, asked only without hexagonal modules | `--conventions` | no | `build-logic` with shared Kotlin and ktlint setup, for multi-module projects |
 | Dockerfile | `--docker` | yes | A multi-stage build that runs the JAR as a non-root user |
 | GitHub Actions | `--github-actions` | yes | A CI workflow with Actions pinned to commit SHAs |
@@ -82,7 +82,7 @@ Hexagonal modules are on by default. The script asks for the features:
 
 | Question | Flag | Default | What you get |
 |---|---|---|---|
-| Features | `--features` | `notes` | One module per name in `features/`, such as `--features=catalog,orders`. Lowercase letters and digits. `auth` is taken by sign in |
+| Features | `--features` | `notes` | A `domain`, `application` and `adapters` module per name in `features/`, such as `--features=catalog,orders`. Lowercase letters and digits. `auth` is taken by sign in |
 | Main aggregate of each feature | `--aggregate-<feature>` | The name without a trailing `s`, capitalized | The aggregate, a port named as its plural, the `Create` and `List` use cases, routes at `/api/<feature>` and a page at `/<feature>`, such as `--aggregate-catalog=Product` |
 
 `app` is the only starter: `Application.kt` starts Ktor and `Wiring.kt` picks an adapter for every port. `kernel` holds `DomainException` and has no dependencies, and `platform` holds settings, errors and the database. With `--auth`, sign in is a feature of its own in `features/auth`. Every feature gets an in-memory adapter, and an Exposed one when you chose Postgres. Use case tests, an `ApplicationTest` and an `ArchitectureTest` that checks the layer rules with Konsist come with it. [Hexagonal modules](hexagonal-modules.md) explains the layers, how a request flows through them, and how to add a feature.

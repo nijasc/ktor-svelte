@@ -122,11 +122,11 @@ public class Setup {
         boolean flyway = database && confirm("flyway", "Add Flyway migrations?", true);
         boolean exposedTime = database && confirm("exposed-time", "Add Exposed dates and times (timestamp, date and datetime columns)?", true);
         UI.section("Architecture");
-        Hexagon hexagon = confirm("hexagonal", "Split the backend into hexagonal feature modules (app, platform and one module per feature)?", true) ? askHexagon(auth) : null;
+        Hexagon hexagon = confirm("hexagonal", "Split the backend into hexagonal modules (app, kernel, platform, and domain, application and adapters modules per feature)?", true) ? askHexagon(auth) : null;
         boolean conventions = hexagon != null || confirm("conventions", "Add a convention plugin in build-logic, for multi-module projects?", false);
         UI.section("Workflow");
         boolean flatPackages = confirm("idea-ext", hexagon != null
-            ? "Skip package folders, so each module's src/main/kotlin holds its package, such as " + packageName + ".notes (uses the idea-ext plugin)?"
+            ? "Skip package folders, so each module's src/main/kotlin holds its package, such as " + packageName + ".notes.domain (uses the idea-ext plugin)?"
             : "Skip package folders, so IntelliJ treats src/main/kotlin as " + packageName + " (uses the idea-ext plugin)?", true);
         boolean actions = confirm("github-actions", "Add a GitHub Actions workflow?", true);
         boolean releasePlease = actions && confirm("release-please", "Add release-please, which sets the version and writes releases from your commit messages?", false);
@@ -575,8 +575,12 @@ public class Setup {
     private String settings(String name, boolean conventions, Hexagon hexagon, boolean auth) {
         String base = baseSettings(name, conventions);
         if (hexagon == null) return base;
-        String features = featureNames(hexagon, auth).stream().map(feature -> "\":features:" + feature + "\"").collect(Collectors.joining(", "));
-        return base + "\nenableFeaturePreview(\"TYPESAFE_PROJECT_ACCESSORS\")\n\ninclude(\":app\", \":kernel\", \":platform\")\ninclude(" + features + ")\n";
+        StringBuilder text = new StringBuilder(base).append("\nenableFeaturePreview(\"TYPESAFE_PROJECT_ACCESSORS\")\n\ninclude(\":app\", \":kernel\", \":platform\")\n");
+        for (String feature : featureNames(hexagon, auth)) {
+            String path = "\":features:" + feature + ":";
+            text.append("include(").append(path).append("domain\", ").append(path).append("application\", ").append(path).append("adapters\")\n");
+        }
+        return text.toString();
     }
 
     private String baseSettings(String name, boolean conventions) {
@@ -685,59 +689,68 @@ public class Setup {
     }
 
     private static void writeFeature(Path module, String packageName, Feature feature, HexagonOptions options, Set<String> flags) throws IOException {
-        List<String> dependencies = new ArrayList<>(List.of("api(projects.platform)"));
-        if (options.database()) {
-            dependencies.add("testImplementation(libs.testcontainers.postgresql)");
-            dependencies.add("testImplementation(libs.testcontainers.junit.jupiter)");
-        }
-        writeModuleBuild(module, true, dependencies);
+        writeLayerModules(module, feature.name(), options.database());
         boolean flat = options.flatPackages();
         String base = packageName + "." + feature.name();
         String aggregate = feature.aggregate();
         String port = plural(aggregate);
         Map<String, String> names = featureNames(packageName, feature);
-        writeTemplate(folder(module, base, "domain", flat, false).resolve(aggregate + ".kt"), base + ".domain", FEATURE_DOMAIN_KT, names, flags);
-        Path application = folder(module, base, "application", flat, false);
+        writeTemplate(layer(module, base, "domain", flat, false).resolve(aggregate + ".kt"), base + ".domain", FEATURE_DOMAIN_KT, names, flags);
+        Path application = layer(module, base, "application", flat, false);
         writeTemplate(application.resolve(port + ".kt"), base + ".application", FEATURE_PORT_KT, names, flags);
         writeTemplate(application.resolve("Create" + aggregate + ".kt"), base + ".application", FEATURE_CREATE_KT, names, flags);
         writeTemplate(application.resolve("List" + port + ".kt"), base + ".application", FEATURE_LIST_KT, names, flags);
-        writeTemplate(folder(module, base, "adapters.web", flat, false).resolve(aggregate + "Routes.kt"), base + ".adapters.web", FEATURE_ROUTES_KT, names, flags);
-        Path persistence = folder(module, base, "adapters.persistence", flat, false);
+        writeTemplate(layer(module, base, "adapters.web", flat, false).resolve(aggregate + "Routes.kt"), base + ".adapters.web", FEATURE_ROUTES_KT, names, flags);
+        Path persistence = layer(module, base, "adapters.persistence", flat, false);
         writeTemplate(persistence.resolve("InMemory" + port + ".kt"), base + ".adapters.persistence", FEATURE_MEMORY_KT, names, flags);
         if (options.database()) writeTemplate(persistence.resolve("Exposed" + port + ".kt"), base + ".adapters.persistence", FEATURE_EXPOSED_KT, names, flags);
-        writeTemplate(folder(module, base, "application", flat, true).resolve("Create" + aggregate + "Test.kt"), base + ".application", FEATURE_TEST_KT, names, flags);
-        Path contracts = folder(module, base, "adapters.persistence", flat, true);
+        writeTemplate(layer(module, base, "application", flat, true).resolve("Create" + aggregate + "Test.kt"), base + ".application", FEATURE_TEST_KT, names, flags);
+        Path contracts = layer(module, base, "adapters.persistence", flat, true);
         writeTemplate(contracts.resolve(port + "Contract.kt"), base + ".adapters.persistence", FEATURE_CONTRACT_KT, names, flags);
         writeTemplate(contracts.resolve("InMemory" + port + "Test.kt"), base + ".adapters.persistence", FEATURE_MEMORY_TEST_KT, names, flags);
         if (options.database()) writeTemplate(contracts.resolve("Exposed" + port + "Test.kt"), base + ".adapters.persistence", FEATURE_EXPOSED_TEST_KT, names, flags);
     }
 
     private static void writeAuthFeature(Path module, String packageName, HexagonOptions options, Set<String> flags) throws IOException {
-        List<String> dependencies = new ArrayList<>(List.of("api(projects.platform)"));
-        if (options.database()) {
-            dependencies.add("testImplementation(libs.testcontainers.postgresql)");
-            dependencies.add("testImplementation(libs.testcontainers.junit.jupiter)");
-        }
-        writeModuleBuild(module, true, dependencies);
+        writeLayerModules(module, "auth", options.database());
         boolean flat = options.flatPackages();
         String base = packageName + ".auth";
         Map<String, String> names = Map.of("__BASE__", base, "__KERNEL__", packageName + ".kernel", "__PLATFORM__", packageName + ".platform");
-        writeTemplate(folder(module, base, "domain", flat, false).resolve("User.kt"), base + ".domain", AUTH_USER_KT, names, flags);
-        Path application = folder(module, base, "application", flat, false);
+        writeTemplate(layer(module, base, "domain", flat, false).resolve("User.kt"), base + ".domain", AUTH_USER_KT, names, flags);
+        Path application = layer(module, base, "application", flat, false);
         writeTemplate(application.resolve("Users.kt"), base + ".application", AUTH_USERS_KT, names, flags);
         writeTemplate(application.resolve("PasswordHasher.kt"), base + ".application", AUTH_PASSWORD_HASHER_KT, names, flags);
         writeTemplate(application.resolve("RegisterUser.kt"), base + ".application", AUTH_REGISTER_KT, names, flags);
         writeTemplate(application.resolve("SignIn.kt"), base + ".application", AUTH_SIGN_IN_KT, names, flags);
-        writeTemplate(folder(module, base, "adapters.web", flat, false).resolve("AuthRoutes.kt"), base + ".adapters.web", AUTH_ROUTES_KT, names, flags);
-        writeTemplate(folder(module, base, "adapters.security", flat, false).resolve("Pbkdf2PasswordHasher.kt"), base + ".adapters.security", AUTH_PBKDF2_KT, names, flags);
-        Path persistence = folder(module, base, "adapters.persistence", flat, false);
+        writeTemplate(layer(module, base, "adapters.web", flat, false).resolve("AuthRoutes.kt"), base + ".adapters.web", AUTH_ROUTES_KT, names, flags);
+        writeTemplate(layer(module, base, "adapters.security", flat, false).resolve("Pbkdf2PasswordHasher.kt"), base + ".adapters.security", AUTH_PBKDF2_KT, names, flags);
+        Path persistence = layer(module, base, "adapters.persistence", flat, false);
         writeTemplate(persistence.resolve("InMemoryUsers.kt"), base + ".adapters.persistence", AUTH_MEMORY_USERS_KT, names, flags);
         if (options.database()) writeTemplate(persistence.resolve("ExposedUsers.kt"), base + ".adapters.persistence", AUTH_EXPOSED_USERS_KT, names, flags);
-        writeTemplate(folder(module, base, "application", flat, true).resolve("SignInTest.kt"), base + ".application", AUTH_TEST_KT, names, flags);
-        Path contracts = folder(module, base, "adapters.persistence", flat, true);
+        writeTemplate(layer(module, base, "application", flat, true).resolve("SignInTest.kt"), base + ".application", AUTH_TEST_KT, names, flags);
+        Path contracts = layer(module, base, "adapters.persistence", flat, true);
         writeTemplate(contracts.resolve("UsersContract.kt"), base + ".adapters.persistence", AUTH_USERS_CONTRACT_KT, names, flags);
         writeTemplate(contracts.resolve("InMemoryUsersTest.kt"), base + ".adapters.persistence", AUTH_MEMORY_USERS_TEST_KT, names, flags);
         if (options.database()) writeTemplate(contracts.resolve("ExposedUsersTest.kt"), base + ".adapters.persistence", AUTH_EXPOSED_USERS_TEST_KT, names, flags);
+    }
+
+    private static void writeLayerModules(Path feature, String name, boolean database) throws IOException {
+        String accessor = "projects.features." + accessor(name);
+        writeModuleBuild(feature.resolve("domain"), false, List.of("api(projects.kernel)"));
+        writeModuleBuild(feature.resolve("application"), false, List.of("api(" + accessor + ".domain)", "testImplementation(" + accessor + ".adapters)"));
+        List<String> adapters = new ArrayList<>(List.of("api(" + accessor + ".application)", "api(projects.platform)"));
+        if (database) {
+            adapters.add("testImplementation(libs.testcontainers.postgresql)");
+            adapters.add("testImplementation(libs.testcontainers.junit.jupiter)");
+        }
+        writeModuleBuild(feature.resolve("adapters"), true, adapters);
+    }
+
+    private static Path layer(Path feature, String base, String layer, boolean flat, boolean test) throws IOException {
+        int dot = layer.indexOf('.');
+        String module = dot < 0 ? layer : layer.substring(0, dot);
+        String rest = dot < 0 ? "" : layer.substring(dot + 1);
+        return folder(feature.resolve(module), base + "." + module, rest, flat, test);
     }
 
     private static final Pattern CONDITION = Pattern.compile(" *__IF_([A-Z]+)__");
@@ -821,7 +834,7 @@ public class Setup {
         if (!libraries.isEmpty()) svelte.append("    libraries {\n").append(libraries).append("    }\n");
         if (options.flyway()) svelte.append("    utils {\n        flyway()\n    }\n");
         StringBuilder dependencies = new StringBuilder("    implementation(projects.platform)\n");
-        featureNames(hexagon, options.auth()).forEach(feature -> dependencies.append("    implementation(projects.features.").append(accessor(feature)).append(")\n"));
+        featureNames(hexagon, options.auth()).forEach(feature -> dependencies.append("    implementation(projects.features.").append(accessor(feature)).append(".adapters)\n"));
         dependencies.append("    implementation(libs.ktor.server.netty)\n    implementation(libs.logback)\n");
         dependencies.append("    testImplementation(libs.ktor.server.test.host)\n    testImplementation(libs.konsist)\n");
         return imports
@@ -1167,12 +1180,12 @@ public class Setup {
         if (guide.hexagon() != null) {
             Feature first = guide.hexagon().features().get(0);
             text.append("## Architecture\n\n");
-            text.append("The backend is hexagonal, with one Gradle module per feature. Inside a feature:\n\n");
+            text.append("The backend is hexagonal. Every feature is three Gradle modules in `features/<name>/`, and each one only sees the layer below it, so a wrong import does not compile:\n\n");
             text.append("- `domain`: aggregates and value objects, such as `").append(first.aggregate()).append("Name`, that check their own rules and throw `DomainException.Invalid`. They may use `kernel` and nothing else: no Ktor, no Exposed, no serialization.\n");
             text.append("- `application`: one class per use case, named for what it does, such as `Create").append(first.aggregate()).append("`, with a single `suspend operator fun invoke`. ");
             text.append("Ports are interfaces named as plural nouns, such as `").append(plural(first.aggregate())).append("`. Never call anything a service, store or repository.\n");
-            text.append("- `adapters/web`: Ktor routes and `@Serializable` DTOs. Map domain objects to DTOs here, so the domain never becomes the API.\n");
-            text.append("- `adapters/persistence`: `InMemory...` and ").append(guide.database() ? "`Exposed...` " : "other ").append("implementations of the ports.\n\n");
+            text.append("- `adapters`: the `web` package has Ktor routes and `@Serializable` DTOs. Map domain objects to DTOs here, so the domain never becomes the API. ");
+            text.append("The `persistence` package has `InMemory...` and ").append(guide.database() ? "`Exposed...` " : "other ").append("implementations of the ports.\n\n");
             text.append("Rules:\n\n");
             text.append("- A feature never depends on another feature. Give it a port of its own and let `app/Wiring.kt` plug in an adapter that calls the other feature's use case.\n");
             text.append("- Only `app` knows which adapter fills which port. Add every new use case to `Wiring.kt`, and every new route function to `Application.kt`.\n");
@@ -1182,7 +1195,7 @@ public class Setup {
             text.append(guide.database() ? ", the Exposed one against Postgres in Testcontainers, which is skipped without Docker" : "").append(". `ApplicationTest` runs the whole app with `Wiring.inMemory()`.\n");
             text.append("- `ArchitectureTest` in `app` checks these rules on every `./gradlew check`. Fix the code, never the test.\n");
             text.append("- New ids are `kotlin.uuid.Uuid.random()`, never `java.util.UUID`.\n\n");
-            text.append("To add a feature, copy `features/").append(first.name()).append("`, rename the package and the classes, add it to `include(...)` in `settings.gradle.kts` and to the dependencies of `app/build.gradle.kts`, then wire it in `Wiring.kt` and `Application.kt`.\n\n");
+            text.append("To add a feature, copy `features/").append(first.name()).append("` with its three modules, rename the packages, the classes and the `projects.features.").append(accessor(first.name())).append("` accessors, add its three modules to `settings.gradle.kts` and its `adapters` module to `app/build.gradle.kts`, then wire it in `Wiring.kt` and `Application.kt`.\n\n");
         }
 
         if (guide.database()) {
@@ -1325,7 +1338,12 @@ public class Setup {
         text.append("ktlint {\n    filter {\n        exclude { it.file.invariantSeparatorsPath.contains(\"/build/\") }\n    }\n}\n");
         if (flatPackages) {
             text.append("\nval basePackage = \"").append(packageName).append("\"\n");
-            text.append("val modulePackage = if (path == \":app\") basePackage else \"$basePackage.${project.name}\"\n\n");
+            text.append("val modulePackage =\n");
+            text.append("    when {\n");
+            text.append("        path == \":app\" -> basePackage\n");
+            text.append("        path.startsWith(\":features:\") -> basePackage + \".\" + path.removePrefix(\":features:\").replace(':', '.')\n");
+            text.append("        else -> \"$basePackage.${project.name}\"\n");
+            text.append("    }\n\n");
             text.append("idea {\n    module {\n        settings {\n");
             text.append("            packagePrefix[\"src/main/kotlin\"] = modulePackage\n");
             text.append("            packagePrefix[\"src/test/kotlin\"] = modulePackage\n");
@@ -1572,20 +1590,20 @@ public class Setup {
         text.append("features/\n");
         for (Feature feature : hexagon.features()) {
             text.append("  ").append(feature.name()).append("/\n");
-            text.append("    domain/            ").append(feature.aggregate()).append(" and its rules\n");
-            text.append("    application/       the ").append(plural(feature.aggregate())).append(" port and the use cases Create").append(feature.aggregate()).append(" and List").append(plural(feature.aggregate())).append("\n");
-            text.append("    adapters/web/      routes and DTOs\n");
-            text.append("    adapters/persistence/  InMemory").append(plural(feature.aggregate())).append(database ? " and Exposed" + plural(feature.aggregate()) : "").append("\n");
+            text.append("    domain/            module: ").append(feature.aggregate()).append(" and its rules\n");
+            text.append("    application/       module: the ").append(plural(feature.aggregate())).append(" port and the use cases Create").append(feature.aggregate()).append(" and List").append(plural(feature.aggregate())).append("\n");
+            text.append("    adapters/          module: routes and DTOs in web, InMemory").append(plural(feature.aggregate())).append(database ? " and Exposed" + plural(feature.aggregate()) : "").append(" in persistence\n");
         }
-        if (auth) text.append("  auth/                RegisterUser, SignIn, the Users and PasswordHasher ports, sessions\n");
+        if (auth) text.append("  auth/                domain, application and adapters modules: RegisterUser, SignIn, the Users and PasswordHasher ports\n");
         text.append("frontend/             the SvelteKit app, with a page per feature\n");
         text.append("```\n\n");
-        text.append("| Layer | Holds | May use |\n|---|---|---|\n");
+        text.append("Each feature is three Gradle modules, and each module only has the one below it on its classpath:\n\n");
+        text.append("| Module | Holds | May use |\n|---|---|---|\n");
         text.append("| `domain` | Aggregates, value objects and their rules | `kernel` |\n");
         text.append("| `application` | Use cases, one class each with `operator fun invoke`, and the ports they need | `domain`, `kernel` |\n");
         text.append("| `adapters` | Routes, DTOs, database code and clients that plug Ktor").append(database ? " and Exposed" : "").append(" into the ports | everything in its own feature, `platform` |\n");
         text.append("| `app` | `Wiring.kt`, which picks an adapter for every port and builds the use cases | every module |\n\n");
-        text.append("A request to `POST /api/").append(first.name()).append("` reaches `").append(decapitalize(first.name())).append("Routes` in `adapters/web`, which calls the `Create").append(first.aggregate()).append("` use case. ");
+        text.append("A request to `POST /api/").append(first.name()).append("` reaches `").append(decapitalize(first.name())).append("Routes` in the `web` package of `adapters`, which calls the `Create").append(first.aggregate()).append("` use case. ");
         text.append("The use case builds a `").append(first.aggregate()).append("`, which checks its own rules and throws `DomainException` when one is broken, and saves it through the `").append(port).append("` port. ");
         text.append("`platform` answers each kind of `DomainException` with its status: `Invalid` with 422, `NotFound` with 404, `Conflict` with 409 and `Forbidden` with 403, so the domain never knows about HTTP. ");
         text.append("Values with rules of their own, such as `").append(first.aggregate()).append("Name`, are value classes that check themselves when they are created.\n\n");
@@ -1597,16 +1615,16 @@ public class Setup {
         text.append("Features never depend on each other. When one needs something from another, give it a port of its own and let `Wiring.kt` plug in an adapter that calls the other feature's use case. ");
         text.append("`app/src/test/kotlin/.../ArchitectureTest.kt` checks these rules with [Konsist](https://docs.konsist.lemonappdev.com) on every `./gradlew check`.\n\n");
         text.append("### Add a feature\n\n");
-        text.append("1. Copy `features/").append(first.name()).append("` to `features/<name>` and rename the package and the classes.\n");
-        text.append("2. Add `\":features:<name>\"` to `include(...)` in `settings.gradle.kts`.\n");
-        text.append("3. Add `implementation(projects.features.<name>)` to `app/build.gradle.kts`.\n");
+        text.append("1. Copy `features/").append(first.name()).append("` to `features/<name>` and rename the packages, the classes and the `projects.features.").append(accessor(first.name())).append("` accessors in its three build files.\n");
+        text.append("2. Add `include(\":features:<name>:domain\", \":features:<name>:application\", \":features:<name>:adapters\")` to `settings.gradle.kts`.\n");
+        text.append("3. Add `implementation(projects.features.<name>.adapters)` to `app/build.gradle.kts`.\n");
         text.append("4. Build its use cases in `Wiring.kt` and add its routes in `Application.kt`.\n\n");
         text.append("Use cases are tested against the in-memory adapters, as `Create").append(first.aggregate()).append("Test` shows, and `ApplicationTest` drives the whole app through `Wiring.inMemory()`. ");
         text.append("`").append(port).append("Contract` holds the tests every adapter of the port must pass: `InMemory").append(port).append("Test` runs them");
         text.append(database ? ", and `Exposed" + port + "Test` runs them against Postgres in [Testcontainers](https://testcontainers.com), which skips them when Docker is not running" : "").append(". ");
         text.append("Modules depend on each other through type-safe accessors such as `projects.platform`, and on libraries through `gradle/libs.versions.toml`.\n\n");
         if (flatPackages) {
-            text.append("Kotlin files sit directly in each module's `src/main/kotlin`, without package folders. The `kotlin-conventions` plugin in `build-logic` sets the package prefix of each module with the `idea-ext` plugin, so IntelliJ creates new files in the right package. Reload the Gradle project if IntelliJ does not pick it up.\n\n");
+            text.append("Kotlin files sit directly in each module's `src/main/kotlin`, without package folders. The `kotlin-conventions` plugin in `build-logic` sets the package prefix of each module from its path, such as `features:notes:domain`, with the `idea-ext` plugin, so IntelliJ creates new files in the right package. Reload the Gradle project if IntelliJ does not pick it up.\n\n");
         }
     }
 
