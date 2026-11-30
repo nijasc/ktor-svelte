@@ -16,11 +16,13 @@ import java.security.SecureRandom;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -184,7 +186,7 @@ public class Setup {
         writeFrontendLinting(directory, tailwind || lucide || i18n);
         Files.writeString(directory.resolve("frontend/src/routes/+page.svelte"), startPage(daisy, tailwind, lucide, i18n, auth, generateTs, database, hexagon));
         if (auth) writeAuthPages(directory, daisy, tailwind, i18n);
-        if (hexagon != null) writeFeaturePages(directory, hexagon, daisy, tailwind, generateTs);
+        if (hexagon != null) writeFeaturePages(directory, hexagon, daisy, tailwind, generateTs, auth, i18n);
         installPackages(directory, manager);
         gradle(directory, "Formatting the frontend", "svelteRun", "--script=format");
         gradle(directory, "Syncing the frontend libraries", "svelteSync");
@@ -594,12 +596,16 @@ public class Setup {
     private static void writeHexagon(
         Path directory, String name, String packageName, Hexagon hexagon, HexagonOptions options) throws IOException {
         boolean flat = options.flatPackages();
+        Set<String> flags = hexagonFlags(options);
         Path kernel = directory.resolve("kernel");
         writeModuleBuild(kernel, false, List.of());
-        Files.writeString(folder(kernel, packageName + ".kernel", "", flat, false).resolve("DomainException.kt"), kotlinFile(packageName + ".kernel", List.of(), DOMAIN_EXCEPTION_KT));
-        writePlatform(directory.resolve("platform"), packageName, options);
-        for (Feature feature : hexagon.features()) writeFeature(directory.resolve("features").resolve(feature.name()), packageName, feature, options);
-        if (options.auth()) writeAuthFeature(directory.resolve("features/auth"), packageName, options);
+        Path kernelSource = folder(kernel, packageName + ".kernel", "", flat, false);
+        Map<String, String> kernelNames = Map.of("__KERNEL__", packageName + ".kernel");
+        writeTemplate(kernelSource.resolve("DomainException.kt"), packageName + ".kernel", DOMAIN_EXCEPTION_KT, kernelNames, flags);
+        if (options.auth()) writeTemplate(kernelSource.resolve("UserId.kt"), packageName + ".kernel", KERNEL_USER_ID_KT, kernelNames, flags);
+        writePlatform(directory.resolve("platform"), packageName, options, flags);
+        for (Feature feature : hexagon.features()) writeFeature(directory.resolve("features").resolve(feature.name()), packageName, feature, options, flags);
+        if (options.auth()) writeAuthFeature(directory.resolve("features/auth"), packageName, options, flags);
         Path app = directory.resolve("app");
         Files.createDirectories(app);
         Files.writeString(app.resolve("build.gradle.kts"), appBuildScript(name, packageName, hexagon, options));
@@ -607,19 +613,34 @@ public class Setup {
         Files.writeString(appSource.resolve("Application.kt"), hexagonApplication(packageName, hexagon, options));
         Files.writeString(appSource.resolve("Wiring.kt"), wiring(packageName, hexagon, options));
         Path appTest = folder(app, packageName, "", flat, true);
-        Files.writeString(appTest.resolve("ApplicationTest.kt"), applicationTest(packageName, hexagon.features().get(0)));
+        Feature first = hexagon.features().get(0);
+        writeTemplate(appTest.resolve("ApplicationTest.kt"), packageName, APPLICATION_TEST_KT, featureNames(packageName, first), flags);
         Files.writeString(appTest.resolve("ArchitectureTest.kt"), fill(ARCHITECTURE_TEST_KT, packageName));
         Files.createDirectories(app.resolve("src/main/resources"));
         Files.writeString(app.resolve("src/main/resources/logback.xml"), LOGBACK);
         if (options.flyway()) writeMigration(app, options.auth(), hexagon, options.exposedTime());
     }
 
-    private static void writePlatform(Path module, String packageName, HexagonOptions options) throws IOException {
+    private static Set<String> hexagonFlags(HexagonOptions options) {
+        Set<String> flags = new HashSet<>();
+        flags.add(options.auth() ? "OWNED" : "SHARED");
+        flags.add(options.database() ? "DB" : "NODB");
+        if (options.auth()) flags.add("AUTH");
+        if (options.flyway()) flags.add("FLYWAY");
+        else flags.add("SCHEMA");
+        return flags;
+    }
+
+    private static void writePlatform(Path module, String packageName, HexagonOptions options, Set<String> flags) throws IOException {
         List<String> dependencies = new ArrayList<>(List.of(
             "api(projects.kernel)",
             "api(libs.ktor.server.core)",
             "api(libs.ktor.svelte.server)",
             "implementation(libs.ktor.server.status.pages)"));
+        if (options.auth()) {
+            dependencies.add("api(libs.ktor.server.auth)");
+            dependencies.add("api(libs.ktor.server.sessions)");
+        }
         if (options.database()) {
             dependencies.add("api(libs.exposed.jdbc)");
             if (options.exposedTime()) dependencies.add("api(libs.exposed.kotlin.datetime)");
@@ -632,100 +653,110 @@ public class Setup {
         }
         writeModuleBuild(module, false, dependencies);
         String platformPackage = packageName + ".platform";
+        Map<String, String> names = Map.of("__KERNEL__", packageName + ".kernel", "__PLATFORM__", platformPackage);
         Path source = folder(module, platformPackage, "", options.flatPackages(), false);
         Files.writeString(source.resolve("Env.kt"), kotlinFile(platformPackage, List.of("java.io.File"), PLATFORM_ENV_KT));
-        String handler = "        exception<DomainException> { call, cause ->\n"
-            + "            call.respond(HttpStatusCode.UnprocessableEntity, Problem(cause.message))\n"
-            + "        }\n";
-        Files.writeString(
-            source.resolve("Errors.kt"),
-            mergeImports(
-                fill(ERRORS_KT, platformPackage).replace("        exception<BadRequestException>", handler + "        exception<BadRequestException>"),
-                List.of(packageName + ".kernel.DomainException")));
-        if (options.database()) Files.writeString(source.resolve("Database.kt"), platformDatabase(platformPackage, options.flyway()));
+        writeTemplate(source.resolve("Settings.kt"), platformPackage, PLATFORM_SETTINGS_KT, names, flags);
+        writeTemplate(source.resolve("Errors.kt"), platformPackage, PLATFORM_ERRORS_KT, names, flags);
+        if (options.database()) writeTemplate(source.resolve("Database.kt"), platformPackage, PLATFORM_DATABASE_KT, names, flags);
+        if (options.auth()) writeTemplate(source.resolve("Sessions.kt"), platformPackage, PLATFORM_SESSIONS_KT, names, flags);
     }
 
-    private static String platformDatabase(String platformPackage, boolean flyway) {
-        List<String> imports = new ArrayList<>(List.of(
-            "com.zaxxer.hikari.HikariConfig",
-            "com.zaxxer.hikari.HikariDataSource",
-            "io.ktor.server.application.Application",
-            "io.ktor.server.application.ApplicationStarted",
-            "io.ktor.server.application.ApplicationStopped",
-            "kotlinx.coroutines.Dispatchers",
-            "kotlinx.coroutines.withContext",
-            "org.jetbrains.exposed.v1.jdbc.Database",
-            "org.jetbrains.exposed.v1.jdbc.transactions.transaction",
-            "java.net.URI",
-            "java.net.URLDecoder"));
-        if (flyway) {
-            imports.add("org.flywaydb.core.Flyway");
-        } else {
-            imports.add("org.jetbrains.exposed.v1.core.Table");
-            imports.add("org.jetbrains.exposed.v1.jdbc.SchemaUtils");
+    private static Map<String, String> featureNames(String packageName, Feature feature) {
+        String aggregate = feature.aggregate();
+        String port = plural(aggregate);
+        String human = aggregate.replaceAll("([a-z0-9])([A-Z])", "$1 $2").toLowerCase(Locale.ROOT);
+        Map<String, String> names = new HashMap<>();
+        names.put("__AGGREGATE__", aggregate);
+        names.put("__VARIABLE__", decapitalize(aggregate));
+        names.put("__PORT__", port);
+        names.put("__PORT_VARIABLE__", decapitalize(port));
+        names.put("__FEATURE__", feature.name());
+        names.put("__TABLE__", tableName(feature));
+        names.put("__BASE__", packageName + "." + feature.name());
+        names.put("__KERNEL__", packageName + ".kernel");
+        names.put("__PLATFORM__", packageName + ".platform");
+        names.put("__HUMAN__", human);
+        String article = "aeiou".indexOf(human.charAt(0)) >= 0 ? "an" : "a";
+        names.put("__ARTICLE__", Character.toUpperCase(article.charAt(0)) + article.substring(1));
+        names.put("__ARTICLE_LOWER__", article);
+        names.put("__HUMAN_PLURAL__", plural(aggregate).replaceAll("([a-z0-9])([A-Z])", "$1 $2").toLowerCase(Locale.ROOT));
+        return names;
+    }
+
+    private static void writeFeature(Path module, String packageName, Feature feature, HexagonOptions options, Set<String> flags) throws IOException {
+        List<String> dependencies = new ArrayList<>(List.of("api(projects.platform)"));
+        if (options.database()) {
+            dependencies.add("testImplementation(libs.testcontainers.postgresql)");
+            dependencies.add("testImplementation(libs.testcontainers.junit.jupiter)");
         }
-        String signature = flyway ? "fun Application.configureDatabase() {\n" : "fun Application.configureDatabase(vararg tables: Table) {\n";
-        String schema = flyway
-            ? "        Flyway\n            .configure()\n            .dataSource(dataSource)\n            .load()\n            .migrate()\n"
-            : "        transaction { SchemaUtils.create(*tables) }\n";
-        return kotlinFile(platformPackage, imports, PLATFORM_DATABASE_KT.replace("__SIGNATURE__\n", signature).replace("__SCHEMA__\n", schema));
-    }
-
-    private static void writeFeature(Path module, String packageName, Feature feature, HexagonOptions options) throws IOException {
-        writeModuleBuild(module, true, List.of("api(projects.platform)"));
+        writeModuleBuild(module, true, dependencies);
         boolean flat = options.flatPackages();
         String base = packageName + "." + feature.name();
         String aggregate = feature.aggregate();
         String port = plural(aggregate);
-        Map<String, String> names = Map.of(
-            "__AGGREGATE__", aggregate,
-            "__VARIABLE__", decapitalize(aggregate),
-            "__PORT__", port,
-            "__PORT_VARIABLE__", decapitalize(port),
-            "__FEATURE__", feature.name(),
-            "__TABLE__", tableName(feature),
-            "__BASE__", base,
-            "__KERNEL__", packageName + ".kernel",
-            "__PLATFORM__", packageName + ".platform");
-        writeTemplate(folder(module, base, "domain", flat, false).resolve(aggregate + ".kt"), base + ".domain", FEATURE_DOMAIN_KT, names);
+        Map<String, String> names = featureNames(packageName, feature);
+        writeTemplate(folder(module, base, "domain", flat, false).resolve(aggregate + ".kt"), base + ".domain", FEATURE_DOMAIN_KT, names, flags);
         Path application = folder(module, base, "application", flat, false);
-        writeTemplate(application.resolve(port + ".kt"), base + ".application", FEATURE_PORT_KT, names);
-        writeTemplate(application.resolve("Create" + aggregate + ".kt"), base + ".application", FEATURE_CREATE_KT, names);
-        writeTemplate(application.resolve("List" + port + ".kt"), base + ".application", FEATURE_LIST_KT, names);
-        writeTemplate(folder(module, base, "adapters.web", flat, false).resolve(aggregate + "Routes.kt"), base + ".adapters.web", FEATURE_ROUTES_KT, names);
+        writeTemplate(application.resolve(port + ".kt"), base + ".application", FEATURE_PORT_KT, names, flags);
+        writeTemplate(application.resolve("Create" + aggregate + ".kt"), base + ".application", FEATURE_CREATE_KT, names, flags);
+        writeTemplate(application.resolve("List" + port + ".kt"), base + ".application", FEATURE_LIST_KT, names, flags);
+        writeTemplate(folder(module, base, "adapters.web", flat, false).resolve(aggregate + "Routes.kt"), base + ".adapters.web", FEATURE_ROUTES_KT, names, flags);
         Path persistence = folder(module, base, "adapters.persistence", flat, false);
-        writeTemplate(persistence.resolve("InMemory" + port + ".kt"), base + ".adapters.persistence", FEATURE_MEMORY_KT, names);
-        if (options.database()) writeTemplate(persistence.resolve("Exposed" + port + ".kt"), base + ".adapters.persistence", FEATURE_EXPOSED_KT, names);
-        writeTemplate(folder(module, base, "application", flat, true).resolve("Create" + aggregate + "Test.kt"), base + ".application", FEATURE_TEST_KT, names);
+        writeTemplate(persistence.resolve("InMemory" + port + ".kt"), base + ".adapters.persistence", FEATURE_MEMORY_KT, names, flags);
+        if (options.database()) writeTemplate(persistence.resolve("Exposed" + port + ".kt"), base + ".adapters.persistence", FEATURE_EXPOSED_KT, names, flags);
+        writeTemplate(folder(module, base, "application", flat, true).resolve("Create" + aggregate + "Test.kt"), base + ".application", FEATURE_TEST_KT, names, flags);
+        Path contracts = folder(module, base, "adapters.persistence", flat, true);
+        writeTemplate(contracts.resolve(port + "Contract.kt"), base + ".adapters.persistence", FEATURE_CONTRACT_KT, names, flags);
+        writeTemplate(contracts.resolve("InMemory" + port + "Test.kt"), base + ".adapters.persistence", FEATURE_MEMORY_TEST_KT, names, flags);
+        if (options.database()) writeTemplate(contracts.resolve("Exposed" + port + "Test.kt"), base + ".adapters.persistence", FEATURE_EXPOSED_TEST_KT, names, flags);
     }
 
-    private static void writeAuthFeature(Path module, String packageName, HexagonOptions options) throws IOException {
-        writeModuleBuild(module, true, List.of("api(projects.platform)", "api(libs.ktor.server.auth)", "api(libs.ktor.server.sessions)"));
+    private static void writeAuthFeature(Path module, String packageName, HexagonOptions options, Set<String> flags) throws IOException {
+        List<String> dependencies = new ArrayList<>(List.of("api(projects.platform)"));
+        if (options.database()) {
+            dependencies.add("testImplementation(libs.testcontainers.postgresql)");
+            dependencies.add("testImplementation(libs.testcontainers.junit.jupiter)");
+        }
+        writeModuleBuild(module, true, dependencies);
         boolean flat = options.flatPackages();
         String base = packageName + ".auth";
         Map<String, String> names = Map.of("__BASE__", base, "__KERNEL__", packageName + ".kernel", "__PLATFORM__", packageName + ".platform");
-        writeTemplate(folder(module, base, "domain", flat, false).resolve("User.kt"), base + ".domain", AUTH_USER_KT, names);
+        writeTemplate(folder(module, base, "domain", flat, false).resolve("User.kt"), base + ".domain", AUTH_USER_KT, names, flags);
         Path application = folder(module, base, "application", flat, false);
-        writeTemplate(application.resolve("Users.kt"), base + ".application", AUTH_USERS_KT, names);
-        writeTemplate(application.resolve("PasswordHasher.kt"), base + ".application", AUTH_PASSWORD_HASHER_KT, names);
-        writeTemplate(application.resolve("RegisterUser.kt"), base + ".application", AUTH_REGISTER_KT, names);
-        writeTemplate(application.resolve("SignIn.kt"), base + ".application", AUTH_SIGN_IN_KT, names);
-        writeTemplate(folder(module, base, "adapters.web", flat, false).resolve("AuthRoutes.kt"), base + ".adapters.web", AUTH_ROUTES_KT, names);
-        writeTemplate(folder(module, base, "adapters.security", flat, false).resolve("Pbkdf2PasswordHasher.kt"), base + ".adapters.security", AUTH_PBKDF2_KT, names);
+        writeTemplate(application.resolve("Users.kt"), base + ".application", AUTH_USERS_KT, names, flags);
+        writeTemplate(application.resolve("PasswordHasher.kt"), base + ".application", AUTH_PASSWORD_HASHER_KT, names, flags);
+        writeTemplate(application.resolve("RegisterUser.kt"), base + ".application", AUTH_REGISTER_KT, names, flags);
+        writeTemplate(application.resolve("SignIn.kt"), base + ".application", AUTH_SIGN_IN_KT, names, flags);
+        writeTemplate(folder(module, base, "adapters.web", flat, false).resolve("AuthRoutes.kt"), base + ".adapters.web", AUTH_ROUTES_KT, names, flags);
+        writeTemplate(folder(module, base, "adapters.security", flat, false).resolve("Pbkdf2PasswordHasher.kt"), base + ".adapters.security", AUTH_PBKDF2_KT, names, flags);
         Path persistence = folder(module, base, "adapters.persistence", flat, false);
-        writeTemplate(persistence.resolve("InMemoryUsers.kt"), base + ".adapters.persistence", AUTH_MEMORY_USERS_KT, names);
-        if (options.database()) writeTemplate(persistence.resolve("ExposedUsers.kt"), base + ".adapters.persistence", AUTH_EXPOSED_USERS_KT, names);
-        writeTemplate(folder(module, base, "application", flat, true).resolve("SignInTest.kt"), base + ".application", AUTH_TEST_KT, names);
+        writeTemplate(persistence.resolve("InMemoryUsers.kt"), base + ".adapters.persistence", AUTH_MEMORY_USERS_KT, names, flags);
+        if (options.database()) writeTemplate(persistence.resolve("ExposedUsers.kt"), base + ".adapters.persistence", AUTH_EXPOSED_USERS_KT, names, flags);
+        writeTemplate(folder(module, base, "application", flat, true).resolve("SignInTest.kt"), base + ".application", AUTH_TEST_KT, names, flags);
+        Path contracts = folder(module, base, "adapters.persistence", flat, true);
+        writeTemplate(contracts.resolve("UsersContract.kt"), base + ".adapters.persistence", AUTH_USERS_CONTRACT_KT, names, flags);
+        writeTemplate(contracts.resolve("InMemoryUsersTest.kt"), base + ".adapters.persistence", AUTH_MEMORY_USERS_TEST_KT, names, flags);
+        if (options.database()) writeTemplate(contracts.resolve("ExposedUsersTest.kt"), base + ".adapters.persistence", AUTH_EXPOSED_USERS_TEST_KT, names, flags);
     }
 
-    private static void writeTemplate(Path file, String packageName, String template, Map<String, String> names) throws IOException {
-        String text = template;
+    private static final Pattern CONDITION = Pattern.compile(" *__IF_([A-Z]+)__");
+
+    private static void writeTemplate(Path file, String packageName, String template, Map<String, String> names, Set<String> flags) throws IOException {
+        List<String> kept = new ArrayList<>();
+        for (String line : template.lines().collect(Collectors.toList())) {
+            java.util.regex.Matcher matcher = CONDITION.matcher(line);
+            boolean keep = true;
+            while (matcher.find()) keep &= flags.contains(matcher.group(1));
+            if (keep) kept.add(CONDITION.matcher(line).replaceAll(""));
+        }
+        String text = String.join("\n", kept);
         for (Map.Entry<String, String> name : names.entrySet().stream().sorted((left, right) -> right.getKey().length() - left.getKey().length()).collect(Collectors.toList())) {
             text = text.replace(name.getKey(), name.getValue());
         }
         List<String> lines = text.lines().collect(Collectors.toList());
         List<String> imports = lines.stream().takeWhile(line -> line.startsWith("import ")).map(line -> line.substring("import ".length())).collect(Collectors.toList());
-        String body = String.join("\n", lines.subList(imports.size(), lines.size())).replaceFirst("^\n", "") + "\n";
+        String body = String.join("\n", lines.subList(imports.size(), lines.size())).replaceFirst("^\n+", "") + "\n";
         Files.writeString(file, kotlinFile(packageName, imports, body));
     }
 
@@ -821,8 +852,8 @@ public class Setup {
             "io.ktor.server.engine.embeddedServer",
             "io.ktor.server.netty.Netty",
             "io.ktor.server.routing.routing",
-            packageName + ".platform.configureErrors",
-            packageName + ".platform.env"));
+            packageName + ".platform.Settings",
+            packageName + ".platform.configureErrors"));
         List<String> tables = new ArrayList<>();
         StringBuilder routes = new StringBuilder();
         for (Feature feature : hexagon.features()) {
@@ -838,7 +869,8 @@ public class Setup {
         }
         if (options.auth()) {
             imports.add(packageName + ".auth.adapters.web.authRoutes");
-            imports.add(packageName + ".auth.adapters.web.configureAuth");
+            imports.add(packageName + ".platform.SessionSettings");
+            imports.add(packageName + ".platform.configureSessions");
             routes.append("        authRoutes(wiring.registerUser, wiring.signIn)\n");
             if (options.database() && !options.flyway()) {
                 imports.add(packageName + ".auth.adapters.persistence.UserTable");
@@ -846,25 +878,31 @@ public class Setup {
             }
         }
         if (options.database()) imports.add(packageName + ".platform.configureDatabase");
-        String start = options.database()
-            ? "    configureDatabase(" + String.join(", ", tables) + ")\n    app(Wiring.exposed())\n"
-            : "    app(Wiring.inMemory())\n";
+        String database = options.database()
+            ? "    configureDatabase(settings.database" + tables.stream().map(table -> ", " + table).collect(Collectors.joining()) + ")\n"
+            : "";
+        String wiring = options.database() ? "Wiring.exposed()" : "Wiring.inMemory()";
+        String appCall = options.auth() ? "    app(" + wiring + ", settings.session)\n" : "    app(" + wiring + ")\n";
+        String appSignature = options.auth()
+            ? "fun Application.app(\n    wiring: Wiring,\n    session: SessionSettings,\n) {\n"
+            : "fun Application.app(wiring: Wiring) {\n";
         return kotlinFile(packageName, imports, "")
             + "fun main() {\n"
-            + "    val port = env(\"PORT\")?.toInt() ?: 8080\n"
-            + "    embeddedServer(Netty, port = port, module = Application::module).start(wait = true)\n"
+            + "    val settings = Settings.fromEnvironment()\n"
+            + "    embeddedServer(Netty, port = settings.port) { module(settings) }.start(wait = true)\n"
             + "}\n\n"
-            + "fun Application.module() {\n"
-            + start
+            + "fun Application.module(settings: Settings) {\n"
+            + database
+            + appCall
             + "}\n\n"
-            + "fun Application.app(wiring: Wiring) {\n"
+            + appSignature
             + "    install(Svelte) {\n"
             + (options.generateTs() ? "        generateTs = true\n" : "")
             + (options.healthEndpoint() ? "        healthEndpoint = true\n" : "")
             + "        transport {\n            json()\n            compression()\n        }\n"
             + "    }\n"
             + "    configureErrors()\n"
-            + (options.auth() ? "    configureAuth()\n" : "")
+            + (options.auth() ? "    configureSessions(session)\n" : "")
             + "\n"
             + "    routing {\n"
             + routes
@@ -920,23 +958,6 @@ public class Setup {
         if (options.database()) text.append("\n        fun exposed(): Wiring = Wiring(").append(String.join(", ", exposed)).append(")\n");
         text.append("    }\n}\n");
         return kotlinFile(packageName, imports, text.toString());
-    }
-
-    private static String applicationTest(String packageName, Feature feature) {
-        return kotlinFile(packageName, List.of(
-            "io.ktor.client.request.get",
-            "io.ktor.client.request.post",
-            "io.ktor.client.request.setBody",
-            "io.ktor.client.statement.bodyAsText",
-            "io.ktor.http.ContentType",
-            "io.ktor.http.HttpStatusCode",
-            "io.ktor.http.contentType",
-            "io.ktor.server.testing.testApplication",
-            "kotlin.test.Test",
-            "kotlin.test.assertContains",
-            "kotlin.test.assertEquals"), APPLICATION_TEST_KT
-            .replace("__AGGREGATE__", feature.aggregate())
-            .replace("__FEATURE__", feature.name()));
     }
 
     private static void writeModuleBuild(Path module, boolean ktor, List<String> dependencies) throws IOException {
@@ -1116,9 +1137,11 @@ public class Setup {
             if (guide.database()) text.append("- `").append(source).append("/Database.kt`: the connection pool and Exposed").append(guide.flyway() ? ", with Flyway migrations in `src/main/resources/db/migration`" : "").append(".\n");
         } else {
             text.append("- `app/`: the only starter. `Application.kt` starts Ktor, installs ktor-svelte and registers each feature's routes. `Wiring.kt` picks an adapter for every port and builds the use cases.\n");
-            text.append("- `kernel/`: `DomainException` and other pure building blocks. It has no dependencies.\n");
-            text.append("- `platform/`: `env()` and `requireEnv()` in `Env.kt`, which read the environment, then the nearest `.env`. `Errors.kt` turns exceptions into JSON problems: `ApiException(status, message)` for an error the user should see, `DomainException` becomes 422.");
-            text.append(guide.database() ? " `Database.kt` has the connection pool and `dbQuery { }`." : "").append("\n");
+            text.append("- `kernel/`: `DomainException` with its kinds `Invalid`, `NotFound`, `Conflict` and `Forbidden`").append(guide.auth() ? ", and `UserId`" : "").append(". It has no dependencies.\n");
+            text.append("- `platform/`: `Settings.kt` reads every setting once at start with ktor-svelte's `environment { }` and fails with a list of what is missing. Add new settings there, never call `env()` elsewhere. ");
+            text.append("`Errors.kt` turns `DomainException` into 422, 404, 409 or 403, and `ApiException(status, message)` into any other status.");
+            text.append(guide.database() ? " `Database.kt` has the connection pool and `dbQuery { }`." : "");
+            text.append(guide.auth() ? " `Sessions.kt` owns the session: protect routes with `authenticate(SESSION)` and read the user with `call.userId()`." : "").append("\n");
             for (Feature feature : guide.hexagon().features()) {
                 text.append("- `features/").append(feature.name()).append("/`: `").append(feature.aggregate()).append("` at `/api/").append(feature.name()).append("`, with its page in `frontend/src/routes/").append(feature.name()).append("`.\n");
             }
@@ -1145,7 +1168,7 @@ public class Setup {
             Feature first = guide.hexagon().features().get(0);
             text.append("## Architecture\n\n");
             text.append("The backend is hexagonal, with one Gradle module per feature. Inside a feature:\n\n");
-            text.append("- `domain`: aggregates and value objects that check their own rules and throw `DomainException`. They may use `kernel` and nothing else: no Ktor, no Exposed, no serialization.\n");
+            text.append("- `domain`: aggregates and value objects, such as `").append(first.aggregate()).append("Name`, that check their own rules and throw `DomainException.Invalid`. They may use `kernel` and nothing else: no Ktor, no Exposed, no serialization.\n");
             text.append("- `application`: one class per use case, named for what it does, such as `Create").append(first.aggregate()).append("`, with a single `suspend operator fun invoke`. ");
             text.append("Ports are interfaces named as plural nouns, such as `").append(plural(first.aggregate())).append("`. Never call anything a service, store or repository.\n");
             text.append("- `adapters/web`: Ktor routes and `@Serializable` DTOs. Map domain objects to DTOs here, so the domain never becomes the API.\n");
@@ -1153,7 +1176,10 @@ public class Setup {
             text.append("Rules:\n\n");
             text.append("- A feature never depends on another feature. Give it a port of its own and let `app/Wiring.kt` plug in an adapter that calls the other feature's use case.\n");
             text.append("- Only `app` knows which adapter fills which port. Add every new use case to `Wiring.kt`, and every new route function to `Application.kt`.\n");
-            text.append("- Test use cases with the in-memory adapters. `ApplicationTest` runs the whole app with `Wiring.inMemory()`.\n");
+            text.append("- Throw the `DomainException` kind that fits: `NotFound`, `Conflict` or `Forbidden` instead of returning null or a flag.\n");
+            if (guide.auth()) text.append("- Feature data belongs to the signed-in user: routes sit in `authenticate(SESSION)`, use cases take the `UserId` from `call.userId()`, and ports read only what that owner has.\n");
+            text.append("- Test use cases with the in-memory adapters. Every adapter of a port runs the same `...Contract` test");
+            text.append(guide.database() ? ", the Exposed one against Postgres in Testcontainers, which is skipped without Docker" : "").append(". `ApplicationTest` runs the whole app with `Wiring.inMemory()`.\n");
             text.append("- `ArchitectureTest` in `app` checks these rules on every `./gradlew check`. Fix the code, never the test.\n");
             text.append("- New ids are `kotlin.uuid.Uuid.random()`, never `java.util.UUID`.\n\n");
             text.append("To add a feature, copy `features/").append(first.name()).append("`, rename the package and the classes, add it to `include(...)` in `settings.gradle.kts` and to the dependencies of `app/build.gradle.kts`, then wire it in `Wiring.kt` and `Application.kt`.\n\n");
@@ -1187,7 +1213,9 @@ public class Setup {
         text.append("## Conventions\n\n");
         text.append("- Kotlin follows ktlint's official style with lines up to 140 characters. The frontend uses Prettier and ESLint.\n");
         text.append("- Keep versions in `gradle/libs.versions.toml` and reference them as `libs.*`.\n");
-        text.append("- Read a new setting with `env()` or `requireEnv()`, and list it in `.env.example` and the README in the same change.\n");
+        text.append(guide.hexagon() == null
+            ? "- Read a new setting with `env()` or `requireEnv()`, and list it in `.env.example` and the README in the same change.\n"
+            : "- Add a new setting to `platform/Settings.kt`, and list it in `.env.example` and the README in the same change.\n");
         if (guide.commitCheck() || guide.releasePlease()) {
             text.append("- Commit messages follow Conventional Commits: `type(scope): summary` with `feat`, `fix`, `docs`, `test`, `build`, `ci`, `refactor` or `chore`");
             text.append(guide.releasePlease() ? ". `feat` and `fix` become release notes, so describe what users notice.\n" : ".\n");
@@ -1316,10 +1344,15 @@ public class Setup {
                 : "CREATE TABLE visits (\n    id SERIAL PRIMARY KEY\n);\n");
         } else {
             for (Feature feature : hexagon.features()) {
-                tables.add("CREATE TABLE " + tableName(feature) + " (\n    id VARCHAR(36) PRIMARY KEY,\n    name VARCHAR(200) NOT NULL\n);\n");
+                String owner = auth ? "    owner_id VARCHAR(36) NOT NULL,\n" : "";
+                tables.add("CREATE TABLE " + tableName(feature) + " (\n    id VARCHAR(36) PRIMARY KEY,\n" + owner + "    name VARCHAR(200) NOT NULL\n);\n");
             }
         }
-        if (auth) tables.add("CREATE TABLE users (\n    username VARCHAR(64) PRIMARY KEY,\n    password_hash VARCHAR(255) NOT NULL\n);\n");
+        if (auth && hexagon != null) {
+            tables.add("CREATE TABLE users (\n    id VARCHAR(36) PRIMARY KEY,\n    username VARCHAR(64) NOT NULL UNIQUE,\n    password_hash VARCHAR(255) NOT NULL\n);\n");
+        } else if (auth) {
+            tables.add("CREATE TABLE users (\n    username VARCHAR(64) PRIMARY KEY,\n    password_hash VARCHAR(255) NOT NULL\n);\n");
+        }
         Files.writeString(migrations.resolve("V1__create_tables.sql"), String.join("\n", tables));
     }
 
@@ -1362,6 +1395,7 @@ public class Setup {
         if (hexagon != null) {
             text.append("junit = \"").append(versions.junit).append("\"\n");
             text.append("konsist = \"").append(KONSIST_VERSION).append("\"\n");
+            if (database) text.append("testcontainers = \"").append(TESTCONTAINERS_VERSION).append("\"\n");
         }
         text.append("\n[libraries]\n");
         if (conventions) {
@@ -1379,6 +1413,10 @@ public class Setup {
             text.append("junit-bom = { module = \"org.junit:junit-bom\", version.ref = \"junit\" }\n");
             text.append("junit-platform-launcher = { module = \"org.junit.platform:junit-platform-launcher\" }\n");
             text.append("konsist = { module = \"com.lemonappdev:konsist\", version.ref = \"konsist\" }\n");
+            if (database) {
+                text.append("testcontainers-postgresql = { module = \"org.testcontainers:testcontainers-postgresql\", version.ref = \"testcontainers\" }\n");
+                text.append("testcontainers-junit-jupiter = { module = \"org.testcontainers:testcontainers-junit-jupiter\", version.ref = \"testcontainers\" }\n");
+            }
             if (flatPackages) text.append("idea-ext-gradle-plugin = { module = \"org.jetbrains.gradle.plugin.idea-ext:org.jetbrains.gradle.plugin.idea-ext.gradle.plugin\", version.ref = \"ideaExt\" }\n");
         }
         text.append("ktor-server-netty = { module = \"io.ktor:ktor-server-netty\", version.ref = \"ktor\" }\n");
@@ -1529,7 +1567,7 @@ public class Setup {
         text.append("The backend is hexagonal: every feature keeps its rules in the middle and talks to Ktor").append(database ? " and the database" : "").append(" only through ports and adapters.\n\n");
         text.append("```text\n");
         text.append("app/                  the only starter: main(), Wiring.kt and the Ktor setup\n");
-        text.append("kernel/               DomainException and other pure building blocks, no dependencies\n");
+        text.append("kernel/               DomainException").append(auth ? ", UserId" : "").append(" and other pure building blocks, no dependencies\n");
         text.append("platform/             settings, errors").append(database ? ", the database" : "").append(" and other technical plumbing\n");
         text.append("features/\n");
         for (Feature feature : hexagon.features()) {
@@ -1549,7 +1587,13 @@ public class Setup {
         text.append("| `app` | `Wiring.kt`, which picks an adapter for every port and builds the use cases | every module |\n\n");
         text.append("A request to `POST /api/").append(first.name()).append("` reaches `").append(decapitalize(first.name())).append("Routes` in `adapters/web`, which calls the `Create").append(first.aggregate()).append("` use case. ");
         text.append("The use case builds a `").append(first.aggregate()).append("`, which checks its own rules and throws `DomainException` when one is broken, and saves it through the `").append(port).append("` port. ");
-        text.append("`platform` answers a `DomainException` with 422, so the domain never knows about HTTP.\n\n");
+        text.append("`platform` answers each kind of `DomainException` with its status: `Invalid` with 422, `NotFound` with 404, `Conflict` with 409 and `Forbidden` with 403, so the domain never knows about HTTP. ");
+        text.append("Values with rules of their own, such as `").append(first.aggregate()).append("Name`, are value classes that check themselves when they are created.\n\n");
+        if (auth) {
+            text.append("Every `").append(first.aggregate()).append("` belongs to the user who created it. Its routes sit in `authenticate(SESSION)`, the use cases take the `UserId` from `call.userId()`, and the port only returns what that owner has. ");
+            text.append("`platform` owns the session, so features never depend on the `auth` feature: `auth` only starts and ends sessions.\n\n");
+        }
+        text.append("Settings are read once at start by `platform/Settings.kt`, with ktor-svelte's `environment { }`. A missing or wrong variable stops the app with a list of everything to fix, and `app` hands each module the settings it needs.\n\n");
         text.append("Features never depend on each other. When one needs something from another, give it a port of its own and let `Wiring.kt` plug in an adapter that calls the other feature's use case. ");
         text.append("`app/src/test/kotlin/.../ArchitectureTest.kt` checks these rules with [Konsist](https://docs.konsist.lemonappdev.com) on every `./gradlew check`.\n\n");
         text.append("### Add a feature\n\n");
@@ -1558,6 +1602,8 @@ public class Setup {
         text.append("3. Add `implementation(projects.features.<name>)` to `app/build.gradle.kts`.\n");
         text.append("4. Build its use cases in `Wiring.kt` and add its routes in `Application.kt`.\n\n");
         text.append("Use cases are tested against the in-memory adapters, as `Create").append(first.aggregate()).append("Test` shows, and `ApplicationTest` drives the whole app through `Wiring.inMemory()`. ");
+        text.append("`").append(port).append("Contract` holds the tests every adapter of the port must pass: `InMemory").append(port).append("Test` runs them");
+        text.append(database ? ", and `Exposed" + port + "Test` runs them against Postgres in [Testcontainers](https://testcontainers.com), which skips them when Docker is not running" : "").append(". ");
         text.append("Modules depend on each other through type-safe accessors such as `projects.platform`, and on libraries through `gradle/libs.versions.toml`.\n\n");
         if (flatPackages) {
             text.append("Kotlin files sit directly in each module's `src/main/kotlin`, without package folders. The `kotlin-conventions` plugin in `build-logic` sets the package prefix of each module with the `idea-ext` plugin, so IntelliJ creates new files in the right package. Reload the Gradle project if IntelliJ does not pick it up.\n\n");
@@ -1640,14 +1686,21 @@ public class Setup {
         Files.writeString(manifest, json.replace("\"scripts\": {\n", scripts).replace("\"devDependencies\": {\n", dependencies));
     }
 
-    private static void writeFeaturePages(Path directory, Hexagon hexagon, boolean daisy, boolean tailwind, boolean generateTs) throws IOException {
+    private static void writeFeaturePages(Path directory, Hexagon hexagon, boolean daisy, boolean tailwind, boolean generateTs, boolean auth, boolean i18n)
+        throws IOException {
+        String imports = !auth ? "" : "    import { goto } from '$app/navigation';\n    import { currentUser } from '#lib/auth.ts';\n"
+            + (i18n ? "    import { localizeHref as link } from '#i18n';\n" : "");
+        String link = auth && !i18n ? "\n    const link = (path: string) => path;\n" : "";
+        String mount = !auth ? "    onMount(load);\n" : "    onMount(async () => {\n        if (!(await currentUser())) {\n            await goto(link('/login'));\n            return;\n        }\n        await load();\n    });\n";
         for (Feature feature : hexagon.features()) {
             Path page = directory.resolve("frontend/src/routes").resolve(feature.name()).resolve("+page.svelte");
             Files.createDirectories(page.getParent());
             String title = Character.toUpperCase(feature.name().charAt(0)) + feature.name().substring(1);
-            String script = generateTs
-                ? FEATURE_PAGE_TYPED.replace("__FEATURE__", feature.name())
-                : FEATURE_PAGE_FETCH.replace("__FEATURE__", feature.name());
+            String script = (generateTs ? FEATURE_PAGE_TYPED : FEATURE_PAGE_FETCH)
+                .replace("__FEATURE__", feature.name())
+                .replace("    import { onMount } from 'svelte';\n", "    import { onMount } from 'svelte';\n" + imports)
+                .replace("    let items", link + "    let items")
+                .replace("    onMount(load);\n", mount);
             Files.writeString(page, script + FEATURE_PAGE_MARKUP
                 .replace("__TITLE__", title)
                 .replace("__AGGREGATE__", feature.aggregate())
@@ -2434,6 +2487,7 @@ public class Setup {
     }
 
     private static final String KONSIST_VERSION = "0.18.1";
+    private static final String TESTCONTAINERS_VERSION = "2.0.5";
     private static final String MAIN = "main";
     private static final String MAIN_SNAPSHOT = "main-SNAPSHOT";
     private static final String GIT_REPOSITORY = "https://github.com/nijasc/ktor-svelte.git";
@@ -2502,9 +2556,34 @@ public class Setup {
         """;
 
     private static final String DOMAIN_EXCEPTION_KT = """
-        class DomainException(
+        sealed class DomainException(
             override val message: String,
-        ) : RuntimeException(message)
+        ) : RuntimeException(message) {
+            class Invalid(
+                message: String,
+            ) : DomainException(message)
+
+            class NotFound(
+                message: String,
+            ) : DomainException(message)
+
+            class Conflict(
+                message: String,
+            ) : DomainException(message)
+
+            class Forbidden(
+                message: String,
+            ) : DomainException(message)
+        }
+        """;
+
+    private static final String KERNEL_USER_ID_KT = """
+        import kotlin.uuid.Uuid
+
+        @JvmInline
+        value class UserId(
+            val value: Uuid,
+        )
         """;
 
     private static final String PLATFORM_ENV_KT = """
@@ -2520,42 +2599,151 @@ public class Setup {
         }
 
         fun env(name: String): String? = System.getenv(name) ?: localEnv[name]
+        """;
 
-        fun requireEnv(name: String): String = env(name) ?: error("Set $name in the environment or in .env. See .env.example.")
+    private static final String PLATFORM_SETTINGS_KT = """
+        import io.github.nijasc.ktor.svelte.EnvironmentScope __IF_DB__
+        import io.github.nijasc.ktor.svelte.environment
+        import java.net.URI __IF_DB__
+        import java.net.URLDecoder __IF_DB__
+
+        private const val DEFAULT_PORT = 8080
+
+        data class DatabaseSettings( __IF_DB__
+            val url: String, __IF_DB__
+            val user: String, __IF_DB__
+            val password: String, __IF_DB__
+        ) __IF_DB__
+        __IF_DB__
+        data class SessionSettings( __IF_AUTH__
+            val secret: String?, __IF_AUTH__
+            val secureCookie: Boolean, __IF_AUTH__
+        ) __IF_AUTH__
+        __IF_AUTH__
+        data class Settings(
+            val port: Int,
+            val database: DatabaseSettings, __IF_DB__
+            val session: SessionSettings, __IF_AUTH__
+        ) {
+            companion object {
+                fun fromEnvironment(): Settings =
+                    environment(::env) {
+                        Settings(
+                            port = int("PORT", "HTTP port", default = DEFAULT_PORT),
+                            database = databaseSettings(), __IF_DB__
+                            session = __IF_AUTH__
+                                SessionSettings( __IF_AUTH__
+                                    secret = optionalSecret("SESSION_SECRET", "Signs session cookies, at least 32 characters"), __IF_AUTH__
+                                    secureCookie = boolean("COOKIE_SECURE", "Send the session cookie over HTTPS only", default = true), __IF_AUTH__
+                                ), __IF_AUTH__
+                        )
+                    }
+            }
+        }
+        __IF_DB__
+        private fun EnvironmentScope.databaseSettings(): DatabaseSettings { __IF_DB__
+            val url = __IF_DB__
+                string( __IF_DB__
+                    "DATABASE_URL", __IF_DB__
+                    "JDBC URL of the Postgres database, or a postgresql://user:password@host:port/name URL", __IF_DB__
+                    example = "jdbc:postgresql://localhost:5432/app", __IF_DB__
+                ) __IF_DB__
+            if (url.startsWith("jdbc:")) { __IF_DB__
+                return DatabaseSettings(url, string("POSTGRES_USER", "Database user"), secret("POSTGRES_PASSWORD", "Database password")) __IF_DB__
+            } __IF_DB__
+            val uri = URI(url) __IF_DB__
+            val credentials = __IF_DB__
+                uri.rawUserInfo __IF_DB__
+                    .orEmpty() __IF_DB__
+                    .split(':', limit = 2) __IF_DB__
+                    .map { URLDecoder.decode(it, Charsets.UTF_8) } __IF_DB__
+            val port = if (uri.port == -1) "" else ":${uri.port}" __IF_DB__
+            val query = uri.rawQuery?.let { "?$it" }.orEmpty() __IF_DB__
+            return DatabaseSettings( __IF_DB__
+                "jdbc:postgresql://${uri.host}$port${uri.rawPath}$query", __IF_DB__
+                credentials.getOrElse(0) { "" }, __IF_DB__
+                credentials.getOrElse(1) { "" }, __IF_DB__
+            ) __IF_DB__
+        } __IF_DB__
+        """;
+
+    private static final String PLATFORM_ERRORS_KT = """
+        import __KERNEL__.DomainException
+        import io.github.nijasc.ktor.svelte.ValidationException
+        import io.ktor.http.HttpStatusCode
+        import io.ktor.server.application.Application
+        import io.ktor.server.application.install
+        import io.ktor.server.application.log
+        import io.ktor.server.plugins.BadRequestException
+        import io.ktor.server.plugins.NotFoundException
+        import io.ktor.server.plugins.statuspages.StatusPages
+        import io.ktor.server.response.respond
+        import kotlinx.serialization.Serializable
+
+        @Serializable
+        data class Problem(
+            val message: String,
+        )
+
+        class ApiException(
+            val status: HttpStatusCode,
+            override val message: String,
+        ) : RuntimeException(message)
+
+        fun Application.configureErrors() {
+            install(StatusPages) {
+                exception<DomainException> { call, cause ->
+                    call.respond(cause.status(), Problem(cause.message))
+                }
+                exception<ApiException> { call, cause ->
+                    call.respond(cause.status, Problem(cause.message))
+                }
+                exception<BadRequestException> { call, _ ->
+                    call.respond(HttpStatusCode.BadRequest, Problem("The request is not valid."))
+                }
+                exception<NotFoundException> { call, _ ->
+                    call.respond(HttpStatusCode.NotFound, Problem("That does not exist."))
+                }
+                exception<Exception> { call, cause ->
+                    if (cause is ValidationException) throw cause
+                    call.application.log.error("Request failed", cause)
+                    call.respond(HttpStatusCode.InternalServerError, Problem("Something went wrong."))
+                }
+            }
+        }
+
+        private fun DomainException.status(): HttpStatusCode =
+            when (this) {
+                is DomainException.Invalid -> HttpStatusCode.UnprocessableEntity
+                is DomainException.NotFound -> HttpStatusCode.NotFound
+                is DomainException.Conflict -> HttpStatusCode.Conflict
+                is DomainException.Forbidden -> HttpStatusCode.Forbidden
+            }
         """;
 
     private static final String PLATFORM_DATABASE_KT = """
+        import com.zaxxer.hikari.HikariConfig
+        import com.zaxxer.hikari.HikariDataSource
+        import io.ktor.server.application.Application
+        import io.ktor.server.application.ApplicationStarted
+        import io.ktor.server.application.ApplicationStopped
+        import kotlinx.coroutines.Dispatchers
+        import kotlinx.coroutines.withContext
+        import org.flywaydb.core.Flyway __IF_FLYWAY__
+        import org.jetbrains.exposed.v1.core.Table __IF_SCHEMA__
+        import org.jetbrains.exposed.v1.jdbc.Database
+        import org.jetbrains.exposed.v1.jdbc.SchemaUtils __IF_SCHEMA__
+        import org.jetbrains.exposed.v1.jdbc.transactions.transaction
+
         private const val MAX_POOL_SIZE = 10
         private const val CONNECTION_TIMEOUT_MILLIS = 5_000L
 
-        private data class ConnectionSettings(
-            val url: String,
-            val user: String,
-            val password: String,
-        )
-
-        private fun connectionSettings(databaseUrl: String): ConnectionSettings {
-            if (databaseUrl.startsWith("jdbc:")) {
-                return ConnectionSettings(databaseUrl, requireEnv("POSTGRES_USER"), requireEnv("POSTGRES_PASSWORD"))
-            }
-            val uri = URI(databaseUrl)
-            val credentials =
-                uri.rawUserInfo
-                    .orEmpty()
-                    .split(':', limit = 2)
-                    .map { URLDecoder.decode(it, Charsets.UTF_8) }
-            val port = if (uri.port == -1) "" else ":${uri.port}"
-            val query = uri.rawQuery?.let { "?$it" }.orEmpty()
-            return ConnectionSettings(
-                "jdbc:postgresql://${uri.host}$port${uri.rawPath}$query",
-                credentials.getOrElse(0) { "" },
-                credentials.getOrElse(1) { "" },
-            )
-        }
-
-        __SIGNATURE__
+        fun Application.configureDatabase(settings: DatabaseSettings) { __IF_FLYWAY__
+        fun Application.configureDatabase( __IF_SCHEMA__
+            settings: DatabaseSettings, __IF_SCHEMA__
+            vararg tables: Table, __IF_SCHEMA__
+        ) { __IF_SCHEMA__
             monitor.subscribe(ApplicationStarted) {
-                val settings = connectionSettings(requireEnv("DATABASE_URL"))
                 val dataSource =
                     HikariDataSource(
                         HikariConfig().apply {
@@ -2568,15 +2756,101 @@ public class Setup {
                     )
                 monitor.subscribe(ApplicationStopped) { dataSource.close() }
                 Database.connect(dataSource)
-        __SCHEMA__
+                transaction { SchemaUtils.create(*tables) } __IF_SCHEMA__
+                Flyway __IF_FLYWAY__
+                    .configure() __IF_FLYWAY__
+                    .dataSource(dataSource) __IF_FLYWAY__
+                    .load() __IF_FLYWAY__
+                    .migrate() __IF_FLYWAY__
             }
         }
 
         suspend fun <T> dbQuery(block: () -> T): T = withContext(Dispatchers.IO) { transaction { block() } }
         """;
 
+    private static final String PLATFORM_SESSIONS_KT = """
+        import __KERNEL__.DomainException
+        import __KERNEL__.UserId
+        import io.ktor.http.HttpStatusCode
+        import io.ktor.server.application.Application
+        import io.ktor.server.application.ApplicationCall
+        import io.ktor.server.application.install
+        import io.ktor.server.application.log
+        import io.ktor.server.auth.Authentication
+        import io.ktor.server.auth.principal
+        import io.ktor.server.auth.session
+        import io.ktor.server.response.respond
+        import io.ktor.server.sessions.SessionTransportTransformerMessageAuthentication
+        import io.ktor.server.sessions.Sessions
+        import io.ktor.server.sessions.clear
+        import io.ktor.server.sessions.cookie
+        import io.ktor.server.sessions.sessions
+        import io.ktor.server.sessions.set
+        import kotlinx.serialization.Serializable
+        import java.security.SecureRandom
+        import java.util.Base64
+        import kotlin.uuid.Uuid
+
+        const val SESSION = "session"
+
+        private const val MIN_SECRET_LENGTH = 32
+        private const val SESSION_SECONDS = 60L * 60 * 24 * 7
+
+        @Serializable
+        data class UserSession(
+            val userId: String,
+            val username: String,
+        )
+
+        fun Application.configureSessions(settings: SessionSettings) {
+            val secret = settings.secret ?: temporarySecret()
+            require(secret.length >= MIN_SECRET_LENGTH) { "SESSION_SECRET needs at least $MIN_SECRET_LENGTH characters." }
+            install(Sessions) {
+                cookie<UserSession>(SESSION) {
+                    cookie.path = "/"
+                    cookie.httpOnly = true
+                    cookie.secure = settings.secureCookie
+                    cookie.maxAgeInSeconds = SESSION_SECONDS
+                    cookie.extensions["SameSite"] = "Lax"
+                    transform(SessionTransportTransformerMessageAuthentication(secret.toByteArray()))
+                }
+            }
+            install(Authentication) {
+                session<UserSession>(SESSION) {
+                    validate { it }
+                    challenge { call.respond(HttpStatusCode.Unauthorized, Problem("Sign in first.")) }
+                }
+            }
+        }
+
+        fun ApplicationCall.userId(): UserId = UserId(Uuid.parse(currentSession().userId))
+
+        fun ApplicationCall.username(): String = currentSession().username
+
+        fun ApplicationCall.startSession(
+            userId: UserId,
+            username: String,
+        ) {
+            sessions.set(UserSession(userId.value.toString(), username))
+        }
+
+        fun ApplicationCall.endSession() {
+            sessions.clear<UserSession>()
+        }
+
+        private fun ApplicationCall.currentSession(): UserSession = principal<UserSession>() ?: throw DomainException.Forbidden("Sign in first.")
+
+        private fun Application.temporarySecret(): String {
+            log.warn("SESSION_SECRET is not set, so everyone is signed out when the app restarts.")
+            val bytes = ByteArray(MIN_SECRET_LENGTH)
+            SecureRandom().nextBytes(bytes)
+            return Base64.getEncoder().encodeToString(bytes)
+        }
+        """;
+
     private static final String FEATURE_DOMAIN_KT = """
         import __KERNEL__.DomainException
+        import __KERNEL__.UserId __IF_OWNED__
         import kotlin.uuid.Uuid
 
         @JvmInline
@@ -2584,36 +2858,56 @@ public class Setup {
             val value: Uuid,
         )
 
-        data class __AGGREGATE__(
-            val id: __AGGREGATE__Id,
-            val name: String,
+        @JvmInline
+        value class __AGGREGATE__Name(
+            val value: String,
         ) {
             init {
-                if (name.isBlank()) throw DomainException("__AGGREGATE__ needs a name.")
+                if (value.isBlank()) throw DomainException.Invalid("__ARTICLE__ __HUMAN__ needs a name.")
+                if (value.length > MAX_LENGTH) throw DomainException.Invalid("The name of __ARTICLE_LOWER__ __HUMAN__ has at most $MAX_LENGTH characters.")
+            }
+
+            companion object {
+                const val MAX_LENGTH = 200
             }
         }
+
+        data class __AGGREGATE__(
+            val id: __AGGREGATE__Id,
+            val owner: UserId, __IF_OWNED__
+            val name: __AGGREGATE__Name,
+        )
         """;
 
     private static final String FEATURE_PORT_KT = """
         import __BASE__.domain.__AGGREGATE__
+        import __KERNEL__.UserId __IF_OWNED__
 
         interface __PORT__ {
             suspend fun add(__VARIABLE__: __AGGREGATE__)
 
-            suspend fun all(): List<__AGGREGATE__>
+            suspend fun all(): List<__AGGREGATE__> __IF_SHARED__
+            suspend fun ownedBy(owner: UserId): List<__AGGREGATE__> __IF_OWNED__
         }
         """;
 
     private static final String FEATURE_CREATE_KT = """
         import __BASE__.domain.__AGGREGATE__
         import __BASE__.domain.__AGGREGATE__Id
+        import __BASE__.domain.__AGGREGATE__Name
+        import __KERNEL__.UserId __IF_OWNED__
         import kotlin.uuid.Uuid
 
         class Create__AGGREGATE__(
             private val __PORT_VARIABLE__: __PORT__,
         ) {
-            suspend operator fun invoke(name: String): __AGGREGATE__ {
-                val __VARIABLE__ = __AGGREGATE__(__AGGREGATE__Id(Uuid.random()), name.trim())
+            suspend operator fun invoke(name: String): __AGGREGATE__ { __IF_SHARED__
+                val __VARIABLE__ = __AGGREGATE__(__AGGREGATE__Id(Uuid.random()), __AGGREGATE__Name(name.trim())) __IF_SHARED__
+            suspend operator fun invoke( __IF_OWNED__
+                owner: UserId, __IF_OWNED__
+                name: String, __IF_OWNED__
+            ): __AGGREGATE__ { __IF_OWNED__
+                val __VARIABLE__ = __AGGREGATE__(__AGGREGATE__Id(Uuid.random()), owner, __AGGREGATE__Name(name.trim())) __IF_OWNED__
                 __PORT_VARIABLE__.add(__VARIABLE__)
                 return __VARIABLE__
             }
@@ -2622,11 +2916,13 @@ public class Setup {
 
     private static final String FEATURE_LIST_KT = """
         import __BASE__.domain.__AGGREGATE__
+        import __KERNEL__.UserId __IF_OWNED__
 
         class List__PORT__(
             private val __PORT_VARIABLE__: __PORT__,
         ) {
-            suspend operator fun invoke(): List<__AGGREGATE__> = __PORT_VARIABLE__.all()
+            suspend operator fun invoke(): List<__AGGREGATE__> = __PORT_VARIABLE__.all() __IF_SHARED__
+            suspend operator fun invoke(owner: UserId): List<__AGGREGATE__> = __PORT_VARIABLE__.ownedBy(owner) __IF_OWNED__
         }
         """;
 
@@ -2634,10 +2930,14 @@ public class Setup {
         import __BASE__.application.Create__AGGREGATE__
         import __BASE__.application.List__PORT__
         import __BASE__.domain.__AGGREGATE__
+        import __BASE__.domain.__AGGREGATE__Name
+        import __PLATFORM__.SESSION __IF_OWNED__
+        import __PLATFORM__.userId __IF_OWNED__
         import io.github.nijasc.ktor.svelte.Validated
         import io.github.nijasc.ktor.svelte.Validator
         import io.ktor.http.HttpStatusCode
         import io.ktor.openapi.JsonSchema
+        import io.ktor.server.auth.authenticate __IF_OWNED__
         import io.ktor.server.request.receive
         import io.ktor.server.response.respond
         import io.ktor.server.routing.Route
@@ -2646,11 +2946,9 @@ public class Setup {
         import io.ktor.server.routing.route
         import kotlinx.serialization.Serializable
 
-        private const val MAX_NAME_LENGTH = 200
-
         @Serializable
         data class New__AGGREGATE__(
-            @JsonSchema.MaxLength(MAX_NAME_LENGTH)
+            @JsonSchema.MaxLength(__AGGREGATE__Name.MAX_LENGTH)
             val name: String,
         ) : Validated {
             override fun Validator.rules() {
@@ -2668,24 +2966,36 @@ public class Setup {
             create__AGGREGATE__: Create__AGGREGATE__,
             list__PORT__: List__PORT__,
         ) {
-            route("/api/__FEATURE__") {
-                get {
-                    call.respond(list__PORT__().map { it.toView() })
-                }
-                post {
-                    val request = call.receive<New__AGGREGATE__>()
-                    call.respond(HttpStatusCode.Created, create__AGGREGATE__(request.name).toView())
-                }
-            }
+            route("/api/__FEATURE__") { __IF_SHARED__
+                get { __IF_SHARED__
+                    call.respond(list__PORT__().map { it.toView() }) __IF_SHARED__
+                } __IF_SHARED__
+                post { __IF_SHARED__
+                    val request = call.receive<New__AGGREGATE__>() __IF_SHARED__
+                    call.respond(HttpStatusCode.Created, create__AGGREGATE__(request.name).toView()) __IF_SHARED__
+                } __IF_SHARED__
+            } __IF_SHARED__
+            authenticate(SESSION) { __IF_OWNED__
+                route("/api/__FEATURE__") { __IF_OWNED__
+                    get { __IF_OWNED__
+                        call.respond(list__PORT__(call.userId()).map { it.toView() }) __IF_OWNED__
+                    } __IF_OWNED__
+                    post { __IF_OWNED__
+                        val request = call.receive<New__AGGREGATE__>() __IF_OWNED__
+                        call.respond(HttpStatusCode.Created, create__AGGREGATE__(call.userId(), request.name).toView()) __IF_OWNED__
+                    } __IF_OWNED__
+                } __IF_OWNED__
+            } __IF_OWNED__
         }
 
-        private fun __AGGREGATE__.toView() = __AGGREGATE__View(id.value.toString(), name)
+        private fun __AGGREGATE__.toView() = __AGGREGATE__View(id.value.toString(), name.value)
         """;
 
     private static final String FEATURE_MEMORY_KT = """
         import __BASE__.application.__PORT__
         import __BASE__.domain.__AGGREGATE__
         import __BASE__.domain.__AGGREGATE__Id
+        import __KERNEL__.UserId __IF_OWNED__
         import java.util.concurrent.ConcurrentHashMap
 
         class InMemory__PORT__ : __PORT__ {
@@ -2695,7 +3005,11 @@ public class Setup {
                 items[__VARIABLE__.id] = __VARIABLE__
             }
 
-            override suspend fun all(): List<__AGGREGATE__> = items.values.sortedBy { it.name }
+            override suspend fun all(): List<__AGGREGATE__> = items.values.sortedBy { it.name.value } __IF_SHARED__
+            override suspend fun ownedBy(owner: UserId): List<__AGGREGATE__> = __IF_OWNED__
+                items.values __IF_OWNED__
+                    .filter { it.owner == owner } __IF_OWNED__
+                    .sortedBy { it.name.value } __IF_OWNED__
         }
         """;
 
@@ -2703,18 +3017,22 @@ public class Setup {
         import __BASE__.application.__PORT__
         import __BASE__.domain.__AGGREGATE__
         import __BASE__.domain.__AGGREGATE__Id
+        import __BASE__.domain.__AGGREGATE__Name
+        import __KERNEL__.UserId __IF_OWNED__
         import __PLATFORM__.dbQuery
+        import org.jetbrains.exposed.v1.core.ResultRow
         import org.jetbrains.exposed.v1.core.Table
+        import org.jetbrains.exposed.v1.core.eq __IF_OWNED__
         import org.jetbrains.exposed.v1.jdbc.insert
         import org.jetbrains.exposed.v1.jdbc.selectAll
         import kotlin.uuid.Uuid
 
         private const val ID_LENGTH = 36
-        private const val NAME_LENGTH = 200
 
         object __AGGREGATE__Table : Table("__TABLE__") {
             val id = varchar("id", ID_LENGTH)
-            val name = varchar("name", NAME_LENGTH)
+            val owner = varchar("owner_id", ID_LENGTH) __IF_OWNED__
+            val name = varchar("name", __AGGREGATE__Name.MAX_LENGTH)
 
             override val primaryKey = PrimaryKey(id)
         }
@@ -2724,54 +3042,180 @@ public class Setup {
                 dbQuery {
                     __AGGREGATE__Table.insert {
                         it[__AGGREGATE__Table.id] = __VARIABLE__.id.value.toString()
-                        it[__AGGREGATE__Table.name] = __VARIABLE__.name
+                        it[__AGGREGATE__Table.owner] = __VARIABLE__.owner.value.toString() __IF_OWNED__
+                        it[__AGGREGATE__Table.name] = __VARIABLE__.name.value
                     }
                 }
             }
 
-            override suspend fun all(): List<__AGGREGATE__> =
+            override suspend fun all(): List<__AGGREGATE__> = __IF_SHARED__
+            override suspend fun ownedBy(owner: UserId): List<__AGGREGATE__> = __IF_OWNED__
                 dbQuery {
                     __AGGREGATE__Table
                         .selectAll()
+                        .where { __AGGREGATE__Table.owner eq owner.value.toString() } __IF_OWNED__
                         .orderBy(__AGGREGATE__Table.name)
-                        .map { __AGGREGATE__(__AGGREGATE__Id(Uuid.parse(it[__AGGREGATE__Table.id])), it[__AGGREGATE__Table.name]) }
+                        .map { it.to__AGGREGATE__() }
                 }
         }
+
+        private fun ResultRow.to__AGGREGATE__() =
+            __AGGREGATE__(
+                __AGGREGATE__Id(Uuid.parse(this[__AGGREGATE__Table.id])),
+                UserId(Uuid.parse(this[__AGGREGATE__Table.owner])), __IF_OWNED__
+                __AGGREGATE__Name(this[__AGGREGATE__Table.name]),
+            )
         """;
 
     private static final String FEATURE_TEST_KT = """
         import __BASE__.adapters.persistence.InMemory__PORT__
         import __KERNEL__.DomainException
+        import __KERNEL__.UserId __IF_OWNED__
         import kotlinx.coroutines.runBlocking
         import kotlin.test.Test
         import kotlin.test.assertEquals
         import kotlin.test.assertFailsWith
+        import kotlin.uuid.Uuid __IF_OWNED__
 
         class Create__AGGREGATE__Test {
             private val __PORT_VARIABLE__ = InMemory__PORT__()
             private val create__AGGREGATE__ = Create__AGGREGATE__(__PORT_VARIABLE__)
             private val list__PORT__ = List__PORT__(__PORT_VARIABLE__)
+            private val owner = UserId(Uuid.random()) __IF_OWNED__
 
             @Test
-            fun `a new __VARIABLE__ is trimmed and listed`() =
+            fun `a new __HUMAN__ is trimmed and listed`() =
                 runBlocking {
-                    create__AGGREGATE__("  First  ")
-                    assertEquals(listOf("First"), list__PORT__().map { it.name })
+                    create__AGGREGATE__("  First  ") __IF_SHARED__
+                    assertEquals(listOf("First"), list__PORT__().map { it.name.value }) __IF_SHARED__
+                    create__AGGREGATE__(owner, "  First  ") __IF_OWNED__
+                    assertEquals(listOf("First"), list__PORT__(owner).map { it.name.value }) __IF_OWNED__
                 }
 
             @Test
             fun `a blank name is rejected`() {
-                assertFailsWith<DomainException> { runBlocking { create__AGGREGATE__(" ") } }
+                assertFailsWith<DomainException.Invalid> { runBlocking { create__AGGREGATE__(" ") } } __IF_SHARED__
+                assertFailsWith<DomainException.Invalid> { runBlocking { create__AGGREGATE__(owner, " ") } } __IF_OWNED__
+            }
+        }
+        """;
+
+    private static final String FEATURE_CONTRACT_KT = """
+        import __BASE__.application.__PORT__
+        import __BASE__.domain.__AGGREGATE__
+        import __BASE__.domain.__AGGREGATE__Id
+        import __BASE__.domain.__AGGREGATE__Name
+        import __KERNEL__.UserId __IF_OWNED__
+        import kotlinx.coroutines.runBlocking
+        import kotlin.test.Test
+        import kotlin.test.assertEquals
+        import kotlin.uuid.Uuid
+
+        abstract class __PORT__Contract {
+            private val owner = UserId(Uuid.random()) __IF_OWNED__
+            __IF_OWNED__
+            protected abstract fun empty(): __PORT__
+
+            private fun new__AGGREGATE__(name: String) = __AGGREGATE__(__AGGREGATE__Id(Uuid.random()), __AGGREGATE__Name(name)) __IF_SHARED__
+            private fun new__AGGREGATE__( __IF_OWNED__
+                name: String, __IF_OWNED__
+                owner: UserId = this.owner, __IF_OWNED__
+            ) = __AGGREGATE__(__AGGREGATE__Id(Uuid.random()), owner, __AGGREGATE__Name(name)) __IF_OWNED__
+
+            @Test
+            fun `an added __HUMAN__ comes back`() =
+                runBlocking {
+                    val __PORT_VARIABLE__ = empty()
+                    val __VARIABLE__ = new__AGGREGATE__("First")
+                    __PORT_VARIABLE__.add(__VARIABLE__)
+                    assertEquals(listOf(__VARIABLE__), __PORT_VARIABLE__.all()) __IF_SHARED__
+                    assertEquals(listOf(__VARIABLE__), __PORT_VARIABLE__.ownedBy(owner)) __IF_OWNED__
+                }
+
+            @Test
+            fun `__HUMAN_PLURAL__ come sorted by name`() =
+                runBlocking {
+                    val __PORT_VARIABLE__ = empty()
+                    __PORT_VARIABLE__.add(new__AGGREGATE__("B"))
+                    __PORT_VARIABLE__.add(new__AGGREGATE__("A"))
+                    assertEquals(listOf("A", "B"), __PORT_VARIABLE__.all().map { it.name.value }) __IF_SHARED__
+                    assertEquals(listOf("A", "B"), __PORT_VARIABLE__.ownedBy(owner).map { it.name.value }) __IF_OWNED__
+                }
+            __IF_OWNED__
+            @Test __IF_OWNED__
+            fun `__HUMAN_PLURAL__ of other owners stay hidden`() = __IF_OWNED__
+                runBlocking { __IF_OWNED__
+                    val __PORT_VARIABLE__ = empty() __IF_OWNED__
+                    __PORT_VARIABLE__.add(new__AGGREGATE__("Theirs", UserId(Uuid.random()))) __IF_OWNED__
+                    assertEquals(emptyList<__AGGREGATE__>(), __PORT_VARIABLE__.ownedBy(owner)) __IF_OWNED__
+                } __IF_OWNED__
+        }
+        """;
+
+    private static final String FEATURE_MEMORY_TEST_KT = """
+        import __BASE__.application.__PORT__
+
+        class InMemory__PORT__Test : __PORT__Contract() {
+            override fun empty(): __PORT__ = InMemory__PORT__()
+        }
+        """;
+
+    private static final String FEATURE_EXPOSED_TEST_KT = """
+        import __BASE__.application.__PORT__
+        import org.jetbrains.exposed.v1.jdbc.Database
+        import org.jetbrains.exposed.v1.jdbc.SchemaUtils
+        import org.jetbrains.exposed.v1.jdbc.transactions.transaction
+        import org.testcontainers.junit.jupiter.Container
+        import org.testcontainers.junit.jupiter.Testcontainers
+        import org.testcontainers.postgresql.PostgreSQLContainer
+
+        @Testcontainers(disabledWithoutDocker = true)
+        class Exposed__PORT__Test : __PORT__Contract() {
+            override fun empty(): __PORT__ {
+                Database.connect(postgres.jdbcUrl, user = postgres.username, password = postgres.password)
+                transaction {
+                    SchemaUtils.drop(__AGGREGATE__Table)
+                    SchemaUtils.create(__AGGREGATE__Table)
+                }
+                return Exposed__PORT__()
+            }
+
+            companion object {
+                @Container
+                @JvmField
+                val postgres = PostgreSQLContainer("postgres:18-alpine")
             }
         }
         """;
 
     private static final String APPLICATION_TEST_KT = """
+        import __PLATFORM__.SessionSettings __IF_OWNED__
+        import io.ktor.client.plugins.cookies.HttpCookies __IF_OWNED__
+        import io.ktor.client.request.get
+        import io.ktor.client.request.post
+        import io.ktor.client.request.setBody
+        import io.ktor.client.statement.bodyAsText
+        import io.ktor.http.ContentType
+        import io.ktor.http.HttpStatusCode
+        import io.ktor.http.contentType
+        import io.ktor.server.testing.testApplication
+        import kotlin.test.Test
+        import kotlin.test.assertContains
+        import kotlin.test.assertEquals
+
+        private val testSession = SessionSettings("a".repeat(32), secureCookie = false) __IF_OWNED__
+        __IF_OWNED__
         class ApplicationTest {
             @Test
-            fun `a new __AGGREGATE__ shows up in the list`() =
+            fun `a new __HUMAN__ shows up in the list`() =
                 testApplication {
-                    application { app(Wiring.inMemory()) }
+                    application { app(Wiring.inMemory()) } __IF_SHARED__
+                    application { app(Wiring.inMemory(), testSession) } __IF_OWNED__
+                    val client = createClient { install(HttpCookies) } __IF_OWNED__
+                    client.post("/api/auth/register") { __IF_OWNED__
+                        contentType(ContentType.Application.Json) __IF_OWNED__
+                        setBody("{\\"username\\":\\"ada\\",\\"password\\":\\"correct horse battery\\"}") __IF_OWNED__
+                    } __IF_OWNED__
                     val created =
                         client.post("/api/__FEATURE__") {
                             contentType(ContentType.Application.Json)
@@ -2780,6 +3224,354 @@ public class Setup {
                     assertEquals(HttpStatusCode.Created, created.status)
                     assertContains(client.get("/api/__FEATURE__").bodyAsText(), "First")
                 }
+            __IF_OWNED__
+            @Test __IF_OWNED__
+            fun `__HUMAN_PLURAL__ need a signed in user`() = __IF_OWNED__
+                testApplication { __IF_OWNED__
+                    application { app(Wiring.inMemory(), testSession) } __IF_OWNED__
+                    assertEquals(HttpStatusCode.Unauthorized, client.get("/api/__FEATURE__").status) __IF_OWNED__
+                } __IF_OWNED__
+        }
+        """;
+
+    private static final String AUTH_USER_KT = """
+        import __KERNEL__.DomainException
+        import __KERNEL__.UserId
+
+        @JvmInline
+        value class Username(
+            val value: String,
+        ) {
+            init {
+                if (value.isBlank()) throw DomainException.Invalid("Pick a username.")
+                if (value.length > MAX_LENGTH) throw DomainException.Invalid("A username has at most $MAX_LENGTH characters.")
+            }
+
+            companion object {
+                const val MAX_LENGTH = 64
+            }
+        }
+
+        data class User(
+            val id: UserId,
+            val username: Username,
+            val passwordHash: String,
+        )
+        """;
+
+    private static final String AUTH_USERS_KT = """
+        import __BASE__.domain.User
+        import __BASE__.domain.Username
+
+        interface Users {
+            suspend fun add(user: User): Boolean
+
+            suspend fun find(username: Username): User?
+        }
+        """;
+
+    private static final String AUTH_REGISTER_KT = """
+        import __BASE__.domain.User
+        import __BASE__.domain.Username
+        import __KERNEL__.DomainException
+        import __KERNEL__.UserId
+        import kotlin.uuid.Uuid
+
+        class RegisterUser(
+            private val users: Users,
+            private val passwords: PasswordHasher,
+        ) {
+            suspend operator fun invoke(
+                username: String,
+                password: String,
+            ): User {
+                val user = User(UserId(Uuid.random()), Username(username.trim()), passwords.hash(password))
+                if (!users.add(user)) throw DomainException.Conflict("That username is taken.")
+                return user
+            }
+        }
+        """;
+
+    private static final String AUTH_SIGN_IN_KT = """
+        import __BASE__.domain.User
+        import __BASE__.domain.Username
+
+        private const val DECOY_PASSWORD = "a password nobody has"
+
+        class SignIn(
+            private val users: Users,
+            private val passwords: PasswordHasher,
+        ) {
+            private var decoyHash: String? = null
+
+            suspend operator fun invoke(
+                username: String,
+                password: String,
+            ): User? {
+                val user = users.find(Username(username.trim()))
+                val matches = passwords.matches(password, user?.passwordHash ?: decoyHash())
+                return user?.takeIf { matches }
+            }
+
+            private suspend fun decoyHash(): String = decoyHash ?: passwords.hash(DECOY_PASSWORD).also { decoyHash = it }
+        }
+        """;
+
+    private static final String AUTH_ROUTES_KT = """
+        import __BASE__.application.RegisterUser
+        import __BASE__.application.SignIn
+        import __BASE__.domain.Username
+        import __PLATFORM__.Problem
+        import __PLATFORM__.SESSION
+        import __PLATFORM__.endSession
+        import __PLATFORM__.startSession
+        import __PLATFORM__.username
+        import io.github.nijasc.ktor.svelte.Validated
+        import io.github.nijasc.ktor.svelte.Validator
+        import io.ktor.http.HttpStatusCode
+        import io.ktor.openapi.JsonSchema
+        import io.ktor.server.auth.authenticate
+        import io.ktor.server.request.receive
+        import io.ktor.server.response.respond
+        import io.ktor.server.routing.Route
+        import io.ktor.server.routing.get
+        import io.ktor.server.routing.post
+        import io.ktor.server.routing.route
+        import kotlinx.serialization.Serializable
+
+        private const val MIN_PASSWORD_LENGTH = 12
+        private const val MAX_PASSWORD_LENGTH = 200
+
+        @Serializable
+        data class CurrentUser(
+            val username: String,
+        )
+
+        @Serializable
+        data class Credentials(
+            @JsonSchema.MaxLength(Username.MAX_LENGTH)
+            val username: String,
+            @JsonSchema.MinLength(MIN_PASSWORD_LENGTH)
+            @JsonSchema.MaxLength(MAX_PASSWORD_LENGTH)
+            val password: String,
+        ) : Validated {
+            override fun Validator.rules() {
+                check(::username, username.isNotBlank()) { "Pick a username." }
+            }
+        }
+
+        fun Route.authRoutes(
+            registerUser: RegisterUser,
+            signIn: SignIn,
+        ) {
+            route("/api/auth") {
+                post("/register") {
+                    val credentials = call.receive<Credentials>()
+                    val user = registerUser(credentials.username, credentials.password)
+                    call.startSession(user.id, user.username.value)
+                    call.respond(HttpStatusCode.Created, CurrentUser(user.username.value))
+                }
+                post("/login") {
+                    val credentials = call.receive<Credentials>()
+                    val user = signIn(credentials.username, credentials.password)
+                    if (user == null) {
+                        call.respond(HttpStatusCode.Unauthorized, Problem("Wrong username or password."))
+                        return@post
+                    }
+                    call.startSession(user.id, user.username.value)
+                    call.respond(CurrentUser(user.username.value))
+                }
+                post("/logout") {
+                    call.endSession()
+                    call.respond(HttpStatusCode.NoContent)
+                }
+                authenticate(SESSION) {
+                    get("/me") {
+                        call.respond(CurrentUser(call.username()))
+                    }
+                }
+            }
+        }
+        """;
+
+    private static final String AUTH_MEMORY_USERS_KT = """
+        import __BASE__.application.Users
+        import __BASE__.domain.User
+        import __BASE__.domain.Username
+        import java.util.concurrent.ConcurrentHashMap
+
+        class InMemoryUsers : Users {
+            private val users = ConcurrentHashMap<Username, User>()
+
+            override suspend fun add(user: User): Boolean = users.putIfAbsent(user.username, user) == null
+
+            override suspend fun find(username: Username): User? = users[username]
+        }
+        """;
+
+    private static final String AUTH_EXPOSED_USERS_KT = """
+        import __BASE__.application.Users
+        import __BASE__.domain.User
+        import __BASE__.domain.Username
+        import __KERNEL__.UserId
+        import __PLATFORM__.dbQuery
+        import org.jetbrains.exposed.v1.core.ResultRow
+        import org.jetbrains.exposed.v1.core.Table
+        import org.jetbrains.exposed.v1.core.eq
+        import org.jetbrains.exposed.v1.jdbc.insertIgnore
+        import org.jetbrains.exposed.v1.jdbc.selectAll
+        import kotlin.uuid.Uuid
+
+        private const val ID_LENGTH = 36
+        private const val HASH_LENGTH = 255
+
+        object UserTable : Table("users") {
+            val id = varchar("id", ID_LENGTH)
+            val username = varchar("username", Username.MAX_LENGTH).uniqueIndex()
+            val passwordHash = varchar("password_hash", HASH_LENGTH)
+
+            override val primaryKey = PrimaryKey(id)
+        }
+
+        class ExposedUsers : Users {
+            override suspend fun add(user: User): Boolean =
+                dbQuery {
+                    UserTable
+                        .insertIgnore {
+                            it[UserTable.id] = user.id.value.toString()
+                            it[UserTable.username] = user.username.value
+                            it[UserTable.passwordHash] = user.passwordHash
+                        }.insertedCount > 0
+                }
+
+            override suspend fun find(username: Username): User? =
+                dbQuery {
+                    UserTable
+                        .selectAll()
+                        .where { UserTable.username eq username.value }
+                        .singleOrNull()
+                        ?.toUser()
+                }
+        }
+
+        private fun ResultRow.toUser() =
+            User(
+                UserId(Uuid.parse(this[UserTable.id])),
+                Username(this[UserTable.username]),
+                this[UserTable.passwordHash],
+            )
+        """;
+
+    private static final String AUTH_TEST_KT = """
+        import __BASE__.adapters.persistence.InMemoryUsers
+        import __KERNEL__.DomainException
+        import kotlinx.coroutines.runBlocking
+        import kotlin.test.Test
+        import kotlin.test.assertEquals
+        import kotlin.test.assertFailsWith
+        import kotlin.test.assertNull
+
+        class SignInTest {
+            private val passwords =
+                object : PasswordHasher {
+                    override suspend fun hash(password: String) = "plain:$password"
+
+                    override suspend fun matches(
+                        password: String,
+                        hash: String,
+                    ) = hash == "plain:$password"
+                }
+            private val users = InMemoryUsers()
+            private val registerUser = RegisterUser(users, passwords)
+            private val signIn = SignIn(users, passwords)
+
+            @Test
+            fun `a registered user signs in with the right password only`() =
+                runBlocking {
+                    registerUser("ada", "correct horse battery")
+                    assertEquals("ada", signIn("ada", "correct horse battery")?.username?.value)
+                    assertNull(signIn("ada", "wrong password"))
+                    assertNull(signIn("grace", "correct horse battery"))
+                }
+
+            @Test
+            fun `a taken username cannot register again`() {
+                runBlocking { registerUser("ada", "correct horse battery") }
+                assertFailsWith<DomainException.Conflict> { runBlocking { registerUser("ada", "another password") } }
+            }
+        }
+        """;
+
+    private static final String AUTH_USERS_CONTRACT_KT = """
+        import __BASE__.application.Users
+        import __BASE__.domain.User
+        import __BASE__.domain.Username
+        import __KERNEL__.UserId
+        import kotlinx.coroutines.runBlocking
+        import kotlin.test.Test
+        import kotlin.test.assertEquals
+        import kotlin.test.assertFalse
+        import kotlin.test.assertNull
+        import kotlin.uuid.Uuid
+
+        abstract class UsersContract {
+            protected abstract fun empty(): Users
+
+            private fun newUser(name: String) = User(UserId(Uuid.random()), Username(name), "hash")
+
+            @Test
+            fun `an added user is found by name`() =
+                runBlocking {
+                    val users = empty()
+                    val ada = newUser("ada")
+                    users.add(ada)
+                    assertEquals(ada, users.find(Username("ada")))
+                    assertNull(users.find(Username("grace")))
+                }
+
+            @Test
+            fun `a taken username is not added again`() =
+                runBlocking {
+                    val users = empty()
+                    users.add(newUser("ada"))
+                    assertFalse(users.add(newUser("ada")))
+                }
+        }
+        """;
+
+    private static final String AUTH_MEMORY_USERS_TEST_KT = """
+        import __BASE__.application.Users
+
+        class InMemoryUsersTest : UsersContract() {
+            override fun empty(): Users = InMemoryUsers()
+        }
+        """;
+
+    private static final String AUTH_EXPOSED_USERS_TEST_KT = """
+        import __BASE__.application.Users
+        import org.jetbrains.exposed.v1.jdbc.Database
+        import org.jetbrains.exposed.v1.jdbc.SchemaUtils
+        import org.jetbrains.exposed.v1.jdbc.transactions.transaction
+        import org.testcontainers.junit.jupiter.Container
+        import org.testcontainers.junit.jupiter.Testcontainers
+        import org.testcontainers.postgresql.PostgreSQLContainer
+
+        @Testcontainers(disabledWithoutDocker = true)
+        class ExposedUsersTest : UsersContract() {
+            override fun empty(): Users {
+                Database.connect(postgres.jdbcUrl, user = postgres.username, password = postgres.password)
+                transaction {
+                    SchemaUtils.drop(UserTable)
+                    SchemaUtils.create(UserTable)
+                }
+                return ExposedUsers()
+            }
+
+            companion object {
+                @Container
+                @JvmField
+                val postgres = PostgreSQLContainer("postgres:18-alpine")
+            }
         }
         """;
 
@@ -2928,29 +3720,6 @@ public class Setup {
         </main>
         """;
 
-    private static final String AUTH_USER_KT = """
-        import __KERNEL__.DomainException
-
-        data class User(
-            val username: String,
-            val passwordHash: String,
-        ) {
-            init {
-                if (username.isBlank()) throw DomainException("Pick a username.")
-            }
-        }
-        """;
-
-    private static final String AUTH_USERS_KT = """
-        import __BASE__.domain.User
-
-        interface Users {
-            suspend fun add(user: User): Boolean
-
-            suspend fun find(username: String): User?
-        }
-        """;
-
     private static final String AUTH_PASSWORD_HASHER_KT = """
         interface PasswordHasher {
             suspend fun hash(password: String): String
@@ -2959,174 +3728,6 @@ public class Setup {
                 password: String,
                 hash: String,
             ): Boolean
-        }
-        """;
-
-    private static final String AUTH_REGISTER_KT = """
-        import __BASE__.domain.User
-
-        class RegisterUser(
-            private val users: Users,
-            private val passwords: PasswordHasher,
-        ) {
-            suspend operator fun invoke(
-                username: String,
-                password: String,
-            ): User? {
-                val user = User(username.trim(), passwords.hash(password))
-                return user.takeIf { users.add(it) }
-            }
-        }
-        """;
-
-    private static final String AUTH_SIGN_IN_KT = """
-        import __BASE__.domain.User
-
-        private const val DECOY_PASSWORD = "a password nobody has"
-
-        class SignIn(
-            private val users: Users,
-            private val passwords: PasswordHasher,
-        ) {
-            private var decoyHash: String? = null
-
-            suspend operator fun invoke(
-                username: String,
-                password: String,
-            ): User? {
-                val user = users.find(username.trim())
-                val matches = passwords.matches(password, user?.passwordHash ?: decoyHash())
-                return user?.takeIf { matches }
-            }
-
-            private suspend fun decoyHash(): String = decoyHash ?: passwords.hash(DECOY_PASSWORD).also { decoyHash = it }
-        }
-        """;
-
-    private static final String AUTH_ROUTES_KT = """
-        import __BASE__.application.RegisterUser
-        import __BASE__.application.SignIn
-        import __PLATFORM__.Problem
-        import __PLATFORM__.env
-        import io.github.nijasc.ktor.svelte.Validated
-        import io.github.nijasc.ktor.svelte.Validator
-        import io.ktor.http.HttpStatusCode
-        import io.ktor.openapi.JsonSchema
-        import io.ktor.server.application.Application
-        import io.ktor.server.application.install
-        import io.ktor.server.application.log
-        import io.ktor.server.auth.Authentication
-        import io.ktor.server.auth.authenticate
-        import io.ktor.server.auth.principal
-        import io.ktor.server.auth.session
-        import io.ktor.server.request.receive
-        import io.ktor.server.response.respond
-        import io.ktor.server.routing.Route
-        import io.ktor.server.routing.get
-        import io.ktor.server.routing.post
-        import io.ktor.server.routing.route
-        import io.ktor.server.sessions.SessionTransportTransformerMessageAuthentication
-        import io.ktor.server.sessions.Sessions
-        import io.ktor.server.sessions.clear
-        import io.ktor.server.sessions.cookie
-        import io.ktor.server.sessions.sessions
-        import io.ktor.server.sessions.set
-        import kotlinx.serialization.Serializable
-        import java.security.SecureRandom
-        import java.util.Base64
-
-        private const val MIN_SECRET_LENGTH = 32
-        private const val MIN_PASSWORD_LENGTH = 12
-        private const val MAX_PASSWORD_LENGTH = 200
-        private const val MAX_USERNAME_LENGTH = 64
-        private const val SESSION_SECONDS = 60L * 60 * 24 * 7
-
-        @Serializable
-        data class UserSession(
-            val username: String,
-        )
-
-        @Serializable
-        data class CurrentUser(
-            val username: String,
-        )
-
-        @Serializable
-        data class Credentials(
-            @JsonSchema.MaxLength(MAX_USERNAME_LENGTH)
-            val username: String,
-            @JsonSchema.MinLength(MIN_PASSWORD_LENGTH)
-            @JsonSchema.MaxLength(MAX_PASSWORD_LENGTH)
-            val password: String,
-        ) : Validated {
-            override fun Validator.rules() {
-                check(::username, username.isNotBlank()) { "Pick a username." }
-            }
-        }
-
-        fun Application.configureAuth() {
-            val secret = env("SESSION_SECRET") ?: temporarySecret()
-            require(secret.length >= MIN_SECRET_LENGTH) { "SESSION_SECRET needs at least $MIN_SECRET_LENGTH characters." }
-            install(Sessions) {
-                cookie<UserSession>("session") {
-                    cookie.path = "/"
-                    cookie.httpOnly = true
-                    cookie.secure = env("COOKIE_SECURE")?.toBoolean() ?: true
-                    cookie.maxAgeInSeconds = SESSION_SECONDS
-                    cookie.extensions["SameSite"] = "Lax"
-                    transform(SessionTransportTransformerMessageAuthentication(secret.toByteArray()))
-                }
-            }
-            install(Authentication) {
-                session<UserSession>("session") {
-                    validate { it }
-                    challenge { call.respond(HttpStatusCode.Unauthorized, Problem("Sign in first.")) }
-                }
-            }
-        }
-
-        fun Route.authRoutes(
-            registerUser: RegisterUser,
-            signIn: SignIn,
-        ) {
-            route("/api/auth") {
-                post("/register") {
-                    val credentials = call.receive<Credentials>()
-                    val user = registerUser(credentials.username, credentials.password)
-                    if (user == null) {
-                        call.respond(HttpStatusCode.Conflict, Problem("That username is taken."))
-                        return@post
-                    }
-                    call.sessions.set(UserSession(user.username))
-                    call.respond(HttpStatusCode.Created, CurrentUser(user.username))
-                }
-                post("/login") {
-                    val credentials = call.receive<Credentials>()
-                    val user = signIn(credentials.username, credentials.password)
-                    if (user == null) {
-                        call.respond(HttpStatusCode.Unauthorized, Problem("Wrong username or password."))
-                        return@post
-                    }
-                    call.sessions.set(UserSession(user.username))
-                    call.respond(CurrentUser(user.username))
-                }
-                post("/logout") {
-                    call.sessions.clear<UserSession>()
-                    call.respond(HttpStatusCode.NoContent)
-                }
-                authenticate("session") {
-                    get("/me") {
-                        call.respond(CurrentUser(call.principal<UserSession>()!!.username))
-                    }
-                }
-            }
-        }
-
-        private fun Application.temporarySecret(): String {
-            log.warn("SESSION_SECRET is not set, so everyone is signed out when the app restarts.")
-            val bytes = ByteArray(MIN_SECRET_LENGTH)
-            SecureRandom().nextBytes(bytes)
-            return Base64.getEncoder().encodeToString(bytes)
         }
         """;
 
@@ -3172,99 +3773,6 @@ public class Setup {
                     .getInstance("PBKDF2WithHmacSHA256")
                     .generateSecret(PBEKeySpec(password.toCharArray(), salt, iterations, HASH_BITS))
                     .encoded
-        }
-        """;
-
-    private static final String AUTH_MEMORY_USERS_KT = """
-        import __BASE__.application.Users
-        import __BASE__.domain.User
-        import java.util.concurrent.ConcurrentHashMap
-
-        class InMemoryUsers : Users {
-            private val users = ConcurrentHashMap<String, User>()
-
-            override suspend fun add(user: User): Boolean = users.putIfAbsent(user.username, user) == null
-
-            override suspend fun find(username: String): User? = users[username]
-        }
-        """;
-
-    private static final String AUTH_EXPOSED_USERS_KT = """
-        import __BASE__.application.Users
-        import __BASE__.domain.User
-        import __PLATFORM__.dbQuery
-        import org.jetbrains.exposed.v1.core.Table
-        import org.jetbrains.exposed.v1.core.eq
-        import org.jetbrains.exposed.v1.jdbc.insertIgnore
-        import org.jetbrains.exposed.v1.jdbc.selectAll
-
-        private const val MAX_USERNAME_COLUMN = 64
-        private const val MAX_HASH_COLUMN = 255
-
-        object UserTable : Table("users") {
-            val username = varchar("username", MAX_USERNAME_COLUMN)
-            val passwordHash = varchar("password_hash", MAX_HASH_COLUMN)
-
-            override val primaryKey = PrimaryKey(username)
-        }
-
-        class ExposedUsers : Users {
-            override suspend fun add(user: User): Boolean =
-                dbQuery {
-                    UserTable
-                        .insertIgnore {
-                            it[username] = user.username
-                            it[passwordHash] = user.passwordHash
-                        }.insertedCount > 0
-                }
-
-            override suspend fun find(username: String): User? =
-                dbQuery {
-                    UserTable
-                        .selectAll()
-                        .where { UserTable.username eq username }
-                        .singleOrNull()
-                        ?.let { User(it[UserTable.username], it[UserTable.passwordHash]) }
-                }
-        }
-        """;
-
-    private static final String AUTH_TEST_KT = """
-        import __BASE__.adapters.persistence.InMemoryUsers
-        import kotlinx.coroutines.runBlocking
-        import kotlin.test.Test
-        import kotlin.test.assertEquals
-        import kotlin.test.assertNull
-
-        class SignInTest {
-            private val passwords =
-                object : PasswordHasher {
-                    override suspend fun hash(password: String) = "plain:$password"
-
-                    override suspend fun matches(
-                        password: String,
-                        hash: String,
-                    ) = hash == "plain:$password"
-                }
-            private val users = InMemoryUsers()
-            private val registerUser = RegisterUser(users, passwords)
-            private val signIn = SignIn(users, passwords)
-
-            @Test
-            fun `a registered user signs in with the right password only`() =
-                runBlocking {
-                    registerUser("ada", "correct horse battery")
-                    assertEquals("ada", signIn("ada", "correct horse battery")?.username)
-                    assertNull(signIn("ada", "wrong password"))
-                    assertNull(signIn("grace", "correct horse battery"))
-                }
-
-            @Test
-            fun `a taken username cannot register again`() =
-                runBlocking {
-                    registerUser("ada", "correct horse battery")
-                    assertNull(registerUser("ada", "another password"))
-                }
         }
         """;
 
