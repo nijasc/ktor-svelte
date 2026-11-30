@@ -253,6 +253,7 @@ public abstract class SvelteLibraries {
     public abstract val routesEnabled: Property<Boolean>
     public abstract val componentsEnabled: Property<Boolean>
     public abstract val chartsEnabled: Property<Boolean>
+    public abstract val systemFontsEnabled: Property<Boolean>
     public abstract val generatedPackage: Property<String>
 
     @get:Nested
@@ -309,6 +310,10 @@ public abstract class SvelteLibraries {
     ) {
         fontSettings.sans.set(sans)
         action.execute(fontSettings)
+    }
+
+    public fun systemFonts() {
+        systemFontsEnabled.set(true)
     }
 
     public fun installable(action: Action<InstallableSettings>) {

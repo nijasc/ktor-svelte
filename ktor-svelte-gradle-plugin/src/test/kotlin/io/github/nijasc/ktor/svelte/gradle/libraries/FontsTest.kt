@@ -66,4 +66,18 @@ class FontsTest {
         spec(FontSpec("IBM Plex Sans", null, true)).validate()
         assertFalse(spec(null).usesHooks)
     }
+
+    @Test
+    fun `a project with a stylesheet and no font of its own gets Space Grotesk`() {
+        assertEquals(
+            FontSpec("Space Grotesk", null, variable = true),
+            fontSpecOf(null, null, variable = true, usesCss = true, systemFonts = false),
+        )
+        assertEquals(
+            FontSpec("Inter", "JetBrains Mono", variable = true),
+            fontSpecOf("Inter", "JetBrains Mono", true, usesCss = true, systemFonts = true),
+        )
+        assertEquals(null, fontSpecOf(null, null, variable = true, usesCss = true, systemFonts = true))
+        assertEquals(null, fontSpecOf(null, null, variable = true, usesCss = false, systemFonts = false))
+    }
 }

@@ -64,6 +64,21 @@ public data class FontSpec internal constructor(
 }
 
 internal const val FONT_PACKAGE_VERSION = "^5.3.0"
+internal const val DEFAULT_FONT = "Space Grotesk"
+
+internal fun fontSpecOf(
+    sans: String?,
+    mono: String?,
+    variable: Boolean,
+    usesCss: Boolean,
+    systemFonts: Boolean,
+): FontSpec? =
+    when {
+        sans != null -> FontSpec(sans, mono, variable)
+        usesCss && !systemFonts -> FontSpec(DEFAULT_FONT, null, variable = true)
+        else -> null
+    }
+
 private val STATIC_WEIGHTS = listOf("400", "700")
 private val FONT_NAME = Regex("[A-Za-z0-9]+( [A-Za-z0-9]+)*")
 

@@ -16,3 +16,6 @@
 - Generated files now have a second header line with a link to the docs page that explains them; svelteSync and svelteGenerateTs rewrote them, so expect that one-line change in every generated file.
 - New and opt-in: svelte { naming { pages(NamingStyle.KebabCase) } } with svelteVerifyNaming checks the naming of pages, API routes, DTOs and message keys.
 - New and opt-in: get("/api/tasks") { }.sparseFields<Task>() lets callers ask for ?fields=id,title, and .includes<Task> { relation<User>("author") { items -> ... } } lets them ask for ?include=author; the generated client narrows its return type to what was asked for.
+
+## 1.8.0
+- With tailwind() or daisyUi() and no fonts(...), the page now uses Space Grotesk, served from your app. Run svelteSync and commit package.json, the lockfile and the generated files. Name another font with fonts("Inter"), or keep the browser's font with libraries { systemFonts() }.

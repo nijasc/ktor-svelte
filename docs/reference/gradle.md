@@ -81,7 +81,7 @@ In a Groovy `build.gradle`, a misspelled setting such as `fronendDir = file('web
 
 ## Libraries
 
-Everything in `libraries { }` is off until you call it. `svelteSync` installs what you turn on and writes the generated files. See [Frontend libraries](../features/frontend-libraries.md) for each one.
+Everything in `libraries { }` is off until you call it, except the font: with `tailwind()` or `daisyUi()` the page uses Space Grotesk unless you call `fonts(...)` or `systemFonts()`. `svelteSync` installs what you turn on and writes the generated files. See [Frontend libraries](../features/frontend-libraries.md) for each one.
 
 ```kotlin
 import io.github.nijasc.ktor.svelte.gradle.DaisyTheme
@@ -111,7 +111,8 @@ svelte {
 | `i18n { }` | `locales(...)`, `defaultLocale`, `strategy`, `messagesDir` | `defaultLocale` is the first locale, `strategy = LocaleStrategy.Cookie`, `messagesDir` is `frontend/messages` |
 | `routes { }` | `dir` | `frontend/src/routes` |
 | `toasts { }` | `reloadPrompt()` | off |
-| `fonts(sans) { }` | `mono`, `variable` | `variable = true` |
+| `fonts(sans) { }` | `mono`, `variable` | `"Space Grotesk"` with Tailwind or DaisyUI, `variable = true` |
+| `systemFonts()` | none | Keeps the browser's font instead of Space Grotesk |
 | `installable { }` | `name`, `shortName`, `description`, `themeColor`, `backgroundColor`, `display`, `icon` | colors `"#ffffff"`, `display = "standalone"` |
 | `images()` | none | |
 | `components()` | none | |
