@@ -2,10 +2,11 @@ package io.github.nijasc.ktor.svelte.gradle
 
 import io.github.nijasc.ktor.svelte.gradle.libraries.DEFAULT_APP_COLOR
 import io.github.nijasc.ktor.svelte.gradle.libraries.DEFAULT_APP_DISPLAY
-import io.github.nijasc.ktor.svelte.gradle.libraries.FontSpec
+import io.github.nijasc.ktor.svelte.gradle.libraries.DEFAULT_FONT
 import io.github.nijasc.ktor.svelte.gradle.libraries.I18nSpec
 import io.github.nijasc.ktor.svelte.gradle.libraries.LibrarySpec
 import io.github.nijasc.ktor.svelte.gradle.libraries.TailwindSpec
+import io.github.nijasc.ktor.svelte.gradle.libraries.fontSpecOf
 import io.github.nijasc.ktor.svelte.gradle.libraries.installableSpecOf
 import io.github.nijasc.ktor.svelte.gradle.tasks.BuildTimings
 import io.github.nijasc.ktor.svelte.gradle.tasks.DeleteUnlockedFiles
@@ -244,7 +245,12 @@ public abstract class KtorSveltePlugin : Plugin<Project> {
             )
             settings.put("libraries.routes", libraries.routesEnabled.map { it.toString() }.orElse("false"))
             settings.put("libraries.components", libraries.componentsEnabled.map { it.toString() }.orElse("false"))
-            settings.put("libraries.fonts", libraries.fontSettings.sans.orElse("none"))
+            settings.put(
+                "libraries.fonts",
+                libraries.fontSettings.sans.orElse(
+                    libraries.systemFontsEnabled.map { if (it) "system" else DEFAULT_FONT }.orElse(DEFAULT_FONT),
+                ),
+            )
             settings.put("libraries.charts", libraries.chartsEnabled.map { it.toString() }.orElse("false"))
             settings.put(
                 "libraries.installable",
@@ -302,9 +308,13 @@ public abstract class KtorSveltePlugin : Plugin<Project> {
                 components = libraries.componentsEnabled.getOrElse(false),
                 charts = libraries.chartsEnabled.getOrElse(false),
                 fonts =
-                    libraries.fontSettings.sans.orNull?.let { sans ->
-                        FontSpec(sans, libraries.fontSettings.mono.orNull, libraries.fontSettings.variable.getOrElse(true))
-                    },
+                    fontSpecOf(
+                        sans = libraries.fontSettings.sans.orNull,
+                        mono = libraries.fontSettings.mono.orNull,
+                        variable = libraries.fontSettings.variable.getOrElse(true),
+                        usesCss = libraries.tailwindSettings.enabled.getOrElse(false) || libraries.daisySettings.enabled.getOrElse(false),
+                        systemFonts = libraries.systemFontsEnabled.getOrElse(false),
+                    ),
                 installable =
                     libraries.installableSettings.takeIf { it.enabled.getOrElse(false) }?.let { app ->
                         installableSpecOf(

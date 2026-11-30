@@ -261,6 +261,7 @@ public abstract class io/github/nijasc/ktor/svelte/gradle/SvelteLibraries {
 	public abstract fun getOverrides ()Lorg/gradle/api/provider/MapProperty;
 	public abstract fun getRoutesEnabled ()Lorg/gradle/api/provider/Property;
 	public abstract fun getRoutesSettings ()Lio/github/nijasc/ktor/svelte/gradle/RoutesSettings;
+	public abstract fun getSystemFontsEnabled ()Lorg/gradle/api/provider/Property;
 	public abstract fun getTailwindSettings ()Lio/github/nijasc/ktor/svelte/gradle/TailwindSettings;
 	public abstract fun getToastsEnabled ()Lorg/gradle/api/provider/Property;
 	public abstract fun getToastsSettings ()Lio/github/nijasc/ktor/svelte/gradle/ToastsSettings;
@@ -272,6 +273,7 @@ public abstract class io/github/nijasc/ktor/svelte/gradle/SvelteLibraries {
 	public final fun propertyMissing (Ljava/lang/String;Ljava/lang/Object;)Ljava/lang/Void;
 	public final fun routes ()V
 	public final fun routes (Lorg/gradle/api/Action;)V
+	public final fun systemFonts ()V
 	public final fun tailwind (Lorg/gradle/api/Action;)V
 	public static synthetic fun tailwind$default (Lio/github/nijasc/ktor/svelte/gradle/SvelteLibraries;Lorg/gradle/api/Action;ILjava/lang/Object;)V
 	public final fun toasts ()V

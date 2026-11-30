@@ -275,7 +275,9 @@ The saved theme is applied by a small inline script. The automatic [Content-Secu
 
 ## Fonts
 
-A font from a font CDN is a request to another company on every first visit, a line in the privacy policy, and an exception in the Content-Security-Policy. `fonts` serves the font from your own app instead:
+A font from a font CDN is a request to another company on every first visit, a line in the privacy policy, and an exception in the Content-Security-Policy. `fonts` serves the font from your own app instead.
+
+With `tailwind()` or `daisyUi()` and no `fonts(...)`, the page uses [Space Grotesk](https://fontsource.org/fonts/space-grotesk), served the same way. Name another font to replace it:
 
 ```kotlin
 svelte {
@@ -296,9 +298,22 @@ The files end up in the frontend build under hashed names and are served by your
 
 | Setting | Default | What it does |
 |---|---|---|
-| `fonts("Inter")` | none | The font of the page, `font-sans` |
+| `fonts("Inter")` | `"Space Grotesk"` with Tailwind or DaisyUI, none without | The font of the page, `font-sans` |
 | `mono` | none | The font for code, `font-mono` |
 | `variable` | `true` | Uses the variable version, one file for all weights. Set `false` for a font that has none, and the regular and bold files are used |
+
+### The system font
+
+To keep the browser's own font and install no font package, turn the default off:
+
+```kotlin
+svelte {
+    libraries {
+        tailwind()
+        systemFonts()
+    }
+}
+```
 
 ### A font for code
 

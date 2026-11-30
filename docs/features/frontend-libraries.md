@@ -30,7 +30,7 @@ That is a styled app with themes, typed icons and error toasts. Add the rest one
 |---|---|---|---|
 | Tailwind | `tailwind()` | Tailwind 4 wired into Vite and the CSS, with the typography and forms plugins on request | [Styling](./styling.md#tailwind) |
 | DaisyUI | `daisyUi { }` | Components and themes, typed in TypeScript and Kotlin, with no flash of the wrong theme | [Styling](./styling.md#daisyui) |
-| Fonts | `fonts("Inter")` | A font served from your own app, preloaded, as the default font | [Styling](./styling.md#fonts) |
+| Fonts | `fonts("Inter")` | A font served from your own app, preloaded, as the default font. Space Grotesk when Tailwind or DaisyUI is on and you name none, `systemFonts()` keeps the browser's font | [Styling](./styling.md#fonts) |
 | Charts | `charts()` | LayerChart in your theme colors, with typed series | [Charts](./charts.md) |
 | Lucide | `lucide()` | A typed `LucideIcon` enum and an `<Icon>` component, with only the icons you use in the build | [Icons and images](./icons-and-images.md#lucide-icons) |
 | Images | `images()` | `<enhanced:img>`: AVIF and WebP in several widths, at build time | [Icons and images](./icons-and-images.md#images) |
@@ -182,7 +182,7 @@ The build stops when `daisyUi` has no theme, when `defaultTheme` or `prefersDark
 
 ## Fonts
 
-`fonts("Inter")` serves a font from your own app instead of a font CDN. See [Styling: Fonts](./styling.md#fonts).
+`fonts("Inter")` serves a font from your own app instead of a font CDN. With Tailwind or DaisyUI and no `fonts(...)`, it serves Space Grotesk, and `systemFonts()` turns that off. See [Styling: Fonts](./styling.md#fonts).
 
 ## Charts
 
