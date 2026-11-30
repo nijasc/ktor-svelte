@@ -6,9 +6,9 @@ const scripts = 'https://raw.githubusercontent.com/nijasc/ktor-svelte/main/scrip
 const projectName = /^[a-zA-Z][a-zA-Z0-9_-]*$/;
 const packageName = /^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*$/;
 const localeList = /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*(,[a-z]{2,3}(-[A-Za-z0-9]{2,8})*)*$/;
-const contextList = /^[a-z][a-z0-9]*(,[a-z][a-z0-9]*)*$/;
+const featureList = /^[a-z][a-z0-9]*(,[a-z][a-z0-9]*)*$/;
 const aggregateName = /^[A-Z][A-Za-z0-9]*$/;
-const reservedContexts = ['build', 'frontend', 'gradle', 'src', 'shared', 'kernel'];
+const reservedFeatures = ['app', 'auth', 'build', 'features', 'frontend', 'gradle', 'platform', 'src'];
 const licenses = ['none', 'MIT', 'Apache-2.0', 'BSD-3-Clause', 'MPL-2.0', 'GPL-3.0', 'AGPL-3.0'];
 
 const form = reactive({
@@ -28,10 +28,8 @@ const form = reactive({
     database: false,
     flyway: true,
     exposedTime: true,
-    hexagonal: false,
-    contexts: 'orders',
-    moduleLayout: 'layers',
-    sharedKernel: false,
+    hexagonal: true,
+    features: 'notes',
     conventions: false,
     ideaExt: true,
     docker: true,
@@ -72,7 +70,6 @@ const backendToggles: Toggle[] = [
 ];
 
 const architectureToggles: Toggle[] = [
-    { key: 'sharedKernel', flag: 'shared-kernel', label: 'Shared kernel', hint: 'A module for code every context may use' },
     { key: 'conventions', flag: 'conventions', label: 'Convention plugin', hint: 'build-logic with shared Kotlin and ktlint setup' }
 ];
 
@@ -100,8 +97,7 @@ const fallbacks: Record<ToggleKey, () => boolean> = {
     database: () => false,
     flyway: () => true,
     exposedTime: () => true,
-    hexagonal: () => false,
-    sharedKernel: () => false,
+    hexagonal: () => true,
     conventions: () => false,
     ideaExt: () => true,
     docker: () => true,
@@ -127,7 +123,6 @@ function disabled(key: ToggleKey): string | null {
     if (key === 'tailwind' && form.daisy) return 'Included with DaisyUI';
     if ((key === 'flyway' || key === 'exposedTime') && !form.database) return 'Needs Postgres';
     if (key === 'releasePlease' && !form.githubActions) return 'Needs GitHub Actions';
-    if (key === 'sharedKernel' && !form.hexagonal) return 'Needs hexagonal modules';
     if (key === 'conventions' && form.hexagonal) return 'Always on with hexagonal modules';
     if (key === 'docker' && form.railway) return 'Railway builds the Dockerfile';
     return null;
@@ -155,15 +150,21 @@ function checked(key: ToggleKey): boolean {
     return form[key];
 }
 
-const contextNames = computed(() => (contextList.test(form.contexts) ? form.contexts.split(',') : []));
+const featureNames = computed(() => (featureList.test(form.features) ? form.features.split(',') : []));
 
-function defaultAggregate(context: string): string {
-    const singular = context.length > 3 && context.endsWith('s') && !context.endsWith('ss') ? context.slice(0, -1) : context;
+function defaultAggregate(feature: string): string {
+    const singular = feature.length > 3 && feature.endsWith('s') && !feature.endsWith('ss') ? feature.slice(0, -1) : feature;
     return singular.charAt(0).toUpperCase() + singular.slice(1);
 }
 
-function aggregateOf(context: string): string {
-    return aggregates[context]?.trim() || defaultAggregate(context);
+function aggregateOf(feature: string): string {
+    return aggregates[feature]?.trim() || defaultAggregate(feature);
+}
+
+function plural(word: string): string {
+    if (/[^aeiouAEIOU]y$/.test(word)) return `${word.slice(0, -1)}ies`;
+    if (/(s|x|z|ch|sh)$/.test(word)) return `${word}es`;
+    return `${word}s`;
 }
 
 const steps = ['Project', 'Frontend', 'Backend', 'Architecture', 'Workflow', 'Command'];
@@ -178,16 +179,18 @@ const stepErrors = computed<string[][]>(() => {
     if (form.i18n && !localeList.test(form.locales)) frontend.push('Use language tags such as en,de,pt-BR, the default first.');
     const architecture: string[] = [];
     if (form.hexagonal) {
-        if (!contextList.test(form.contexts)) {
-            architecture.push('Write the contexts in lowercase letters and digits, separated by commas, such as catalog,orders.');
+        if (!featureList.test(form.features)) {
+            architecture.push('Write the features in lowercase letters and digits, separated by commas, such as catalog,orders.');
         } else {
-            const names = contextNames.value;
-            if (new Set(names).size !== names.length) architecture.push('Each bounded context needs its own name.');
-            const reserved = names.filter((name) => reservedContexts.includes(name));
-            if (reserved.length) architecture.push(`A bounded context cannot be called ${reserved.join(' or ')}.`);
+            const names = featureNames.value;
+            if (new Set(names).size !== names.length) architecture.push('Each feature needs its own name.');
+            const reserved = names.filter((name) => reservedFeatures.includes(name));
+            if (reserved.length) architecture.push(`A feature cannot be called ${reserved.join(' or ')}.`);
+            if (reserved.includes('auth')) architecture.push('Sign in is its own feature when you add it.');
             const chosen = names.map(aggregateOf);
             if (chosen.some((name) => !aggregateName.test(name))) architecture.push('Aggregates are class names, such as Order.');
-            if (new Set(chosen).size !== chosen.length) architecture.push('Two contexts cannot have aggregates with the same name.');
+            if (new Set(chosen).size !== chosen.length) architecture.push('Two features cannot have aggregates with the same name.');
+            if (form.auth && chosen.includes('User')) architecture.push('The auth feature already has a User. Pick another aggregate.');
         }
     }
     const workflow: string[] = [];
@@ -226,13 +229,13 @@ const flags = computed(() => {
     }
     backendToggles.forEach(add);
     if (form.hexagonal) {
-        result.push('--hexagonal');
-        if (form.contexts !== 'orders') result.push(`--contexts=${form.contexts}`);
-        for (const context of contextNames.value) {
-            const aggregate = aggregateOf(context);
-            if (aggregate !== defaultAggregate(context)) result.push(`--aggregate-${context}=${aggregate}`);
+        if (form.features !== 'notes') result.push(`--features=${form.features}`);
+        for (const feature of featureNames.value) {
+            const aggregate = aggregateOf(feature);
+            if (aggregate !== defaultAggregate(feature)) result.push(`--aggregate-${feature}=${aggregate}`);
         }
-        if (form.moduleLayout !== 'layers') result.push(`--module-layout=${form.moduleLayout}`);
+    } else {
+        result.push('--no-hexagonal');
     }
     architectureToggles.forEach(add);
     workflowToggles.forEach(add);
@@ -253,8 +256,8 @@ const summary = computed(() => {
     const backend = backendToggles.filter((toggle) => on(toggle.key)).map((toggle) => toggle.label);
     items.push(`Backend: ${backend.length ? backend.join(', ') : 'Ktor with JSON and typed errors'}`);
     if (form.hexagonal) {
-        const contexts = contextNames.value.map((context) => `${context} (${aggregateOf(context)})`).join(', ');
-        items.push(`Hexagonal modules: ${contexts}, ${form.moduleLayout === 'layers' ? 'three modules per context' : 'one module per context'}${form.sharedKernel ? ', with a shared kernel' : ''}`);
+        const features = featureNames.value.map((feature) => `${feature} (${aggregateOf(feature)})`).join(', ');
+        items.push(`Hexagonal feature modules: ${features}${form.auth ? ', auth' : ''}, with app, kernel, platform and a convention plugin in build-logic`);
     } else {
         items.push(`One module${form.conventions ? ', with a convention plugin in build-logic' : ''}`);
     }
@@ -299,24 +302,66 @@ const createdFiles = computed(() => {
         'frontend/eslint.config.js',
         'frontend/.prettierrc',
         'frontend/src/routes/+page.svelte',
-        'frontend/src/lib/ktor-svelte/',
-        'src/main/resources/logback.xml'
+        'frontend/src/lib/ktor-svelte/'
     ];
     const on = (key: ToggleKey) => checked(key);
-    const source = on('ideaExt') ? 'src/main/kotlin' : `src/main/kotlin/${form.package.replace(/\./g, '/')}`;
-    files.push(`${source}/Application.kt`, `${source}/Env.kt`, `${source}/Errors.kt`);
-    if (on('auth')) {
-        files.push(`${source}/Auth.kt`, `${source}/${on('database') ? 'DatabaseUserStore.kt' : 'MemoryUserStore.kt'}`);
-        files.push('frontend/src/lib/auth.ts', 'frontend/src/routes/login/+page.svelte', 'frontend/src/routes/account/+page.svelte');
+    const flat = on('ideaExt');
+    const resources = form.hexagonal ? 'app/src/main/resources' : 'src/main/resources';
+    files.push(`${resources}/logback.xml`);
+    if (form.hexagonal) {
+        const kotlin = (module: string, modulePackage: string, layer: string, test = false) => {
+            const relative = flat ? layer : [modulePackage, layer].filter((part) => part !== '').join('.');
+            const root = `${module}/src/${test ? 'test' : 'main'}/kotlin`;
+            return relative ? `${root}/${relative.replace(/\./g, '/')}` : root;
+        };
+        const app = kotlin('app', form.package, '');
+        const appTest = kotlin('app', form.package, '', true);
+        files.push('app/build.gradle.kts', `${app}/Application.kt`, `${app}/Wiring.kt`, `${appTest}/ApplicationTest.kt`, `${appTest}/ArchitectureTest.kt`);
+        files.push('kernel/build.gradle.kts', `${kotlin('kernel', `${form.package}.kernel`, '')}/DomainException.kt`);
+        const platform = kotlin('platform', `${form.package}.platform`, '');
+        files.push('platform/build.gradle.kts', `${platform}/Env.kt`, `${platform}/Errors.kt`);
+        if (on('database')) files.push(`${platform}/Database.kt`);
+        for (const feature of featureNames.value) {
+            const module = `features/${feature}`;
+            const base = `${form.package}.${feature}`;
+            const aggregate = aggregateOf(feature);
+            const port = plural(aggregate);
+            const application = kotlin(module, base, 'application');
+            const persistence = kotlin(module, base, 'adapters.persistence');
+            files.push(`${module}/build.gradle.kts`, `${kotlin(module, base, 'domain')}/${aggregate}.kt`);
+            files.push(`${application}/${port}.kt`, `${application}/Create${aggregate}.kt`, `${application}/List${port}.kt`);
+            files.push(`${kotlin(module, base, 'adapters.web')}/${aggregate}Routes.kt`, `${persistence}/InMemory${port}.kt`);
+            if (on('database')) files.push(`${persistence}/Exposed${port}.kt`);
+            files.push(`${kotlin(module, base, 'application', true)}/Create${aggregate}Test.kt`);
+            files.push(`frontend/src/routes/${feature}/+page.svelte`);
+        }
+        if (on('auth')) {
+            const module = 'features/auth';
+            const base = `${form.package}.auth`;
+            const application = kotlin(module, base, 'application');
+            const persistence = kotlin(module, base, 'adapters.persistence');
+            files.push(`${module}/build.gradle.kts`, `${kotlin(module, base, 'domain')}/User.kt`);
+            files.push(`${application}/Users.kt`, `${application}/PasswordHasher.kt`, `${application}/RegisterUser.kt`, `${application}/SignIn.kt`);
+            files.push(`${kotlin(module, base, 'adapters.web')}/AuthRoutes.kt`, `${kotlin(module, base, 'adapters.security')}/Pbkdf2PasswordHasher.kt`);
+            files.push(`${persistence}/InMemoryUsers.kt`);
+            if (on('database')) files.push(`${persistence}/ExposedUsers.kt`);
+            files.push(`${kotlin(module, base, 'application', true)}/SignInTest.kt`);
+        }
+    } else {
+        const source = flat ? 'src/main/kotlin' : `src/main/kotlin/${form.package.replace(/\./g, '/')}`;
+        files.push(`${source}/Application.kt`, `${source}/Env.kt`, `${source}/Errors.kt`);
+        if (on('auth')) files.push(`${source}/Auth.kt`, `${source}/${on('database') ? 'DatabaseUserStore.kt' : 'MemoryUserStore.kt'}`);
+        if (on('database')) files.push(`${source}/Database.kt`);
     }
-    if (on('database')) files.push(`${source}/Database.kt`, 'compose.yaml');
+    if (on('auth')) files.push('frontend/src/lib/auth.ts', 'frontend/src/routes/login/+page.svelte', 'frontend/src/routes/account/+page.svelte');
+    if (on('database')) files.push('compose.yaml');
     if (on('auth') || on('database')) files.push('.env');
-    if (on('flyway')) files.push('src/main/resources/db/migration/V1__create_tables.sql');
+    if (on('flyway')) files.push(`${resources}/db/migration/V1__create_tables.sql`);
     if (on('agents')) files.push('AGENTS.md', 'CLAUDE.md', '.claude/settings.json');
     if (on('generateTs')) files.push('frontend/src/lib/api/');
     if (on('i18n') && localeList.test(form.locales)) form.locales.split(',').forEach((locale) => files.push(`frontend/messages/${locale}.json`));
     if (on('docker')) files.push('Dockerfile', '.dockerignore');
-    if (on('railway')) files.push('.railway/railway.ts', '.railway/package.json', '.github/workflows/railway-config.yml', '.github/workflows/deploy.yml');
+    if (on('railway')) files.push('.railway/railway.ts', 'package.json', '.github/workflows/railway-config.yml', '.github/workflows/deploy.yml');
     if (on('githubActions')) files.push('.github/workflows/ci.yml');
     if (releasePleaseOn.value) files.push('.github/workflows/release.yml', 'release-please-config.json', '.release-please-manifest.json', 'version.txt');
     if (on('conventionalCommits')) files.push('.githooks/commit-msg', '.gitattributes');
@@ -324,20 +369,6 @@ const createdFiles = computed(() => {
     if (on('conventions')) {
         files.push('build-logic/settings.gradle.kts', 'build-logic/build.gradle.kts', 'build-logic/src/main/kotlin/kotlin-conventions.gradle.kts');
         if (form.hexagonal) files.push('build-logic/src/main/kotlin/ktor-routes-conventions.gradle.kts');
-    }
-    if (form.hexagonal) {
-        if (form.sharedKernel) files.push('shared-kernel/build.gradle.kts', 'shared-kernel/src/main/kotlin/.../DomainException.kt');
-        for (const context of contextNames.value) {
-            const aggregate = aggregateOf(context);
-            const repository = `${on('database') ? 'Exposed' : 'InMemory'}${aggregate}Repository.kt`;
-            const layered = form.moduleLayout === 'layers';
-            const module = (layer: string) => (layered ? `${context}/${layer}` : context);
-            const folder = (layer: string) => `${module(layer)}/src/main/kotlin/.../${layer}`;
-            for (const layer of layered ? ['domain', 'application', 'adapters'] : ['domain']) files.push(`${module(layer)}/build.gradle.kts`);
-            files.push(`${folder('domain')}/${aggregate}.kt`);
-            files.push(`${folder('application')}/${aggregate}Repository.kt`, `${folder('application')}/${aggregate}Service.kt`);
-            files.push(`${folder('adapters')}/web/${aggregate}Routes.kt`, `${folder('adapters')}/persistence/${repository}`);
-        }
     }
     return files;
 });
@@ -386,11 +417,13 @@ function applyFlags(list: string[]) {
         else if (name === 'license-holder') form.licenseHolder = value;
         else if (name === 'locales') form.locales = value;
         else if (name === 'locale-strategy') form.localeStrategy = value;
-        else if (name === 'contexts') form.contexts = value;
-        else if (name === 'module-layout') form.moduleLayout = value;
-        else if (name === 'deploy-on') form.deployOn = value;
+        else if (name === 'features') form.features = value;
+        else if (name === 'contexts') {
+            if (!list.some((item) => item.startsWith('--features='))) form.features = value;
+        } else if (name === 'deploy-on') form.deployOn = value;
         else if (name === 'deploy-branch') form.deployBranch = value;
         else if (name === 'hexagonal') form.hexagonal = true;
+        else if (name === 'no-hexagonal') form.hexagonal = false;
         else if (name.startsWith('aggregate-')) aggregates[name.slice('aggregate-'.length)] = value;
         else {
             const negative = name.startsWith('no-');
@@ -529,7 +562,7 @@ async function copy(which: string, text: string) {
 
             <template v-else-if="step === 3">
                 <h3>Shape the architecture</h3>
-                <p class="lead">Keep one module, or split the backend into bounded contexts built as hexagons.</p>
+                <p class="lead">Keep one module, or split the backend into feature modules built as hexagons.</p>
                 <div class="choices">
                     <label class="choice" :class="{ on: !form.hexagonal }">
                         <input v-model="form.hexagonal" type="radio" :value="false" />
@@ -539,32 +572,20 @@ async function copy(which: string, text: string) {
                     <label class="choice" :class="{ on: form.hexagonal }">
                         <input v-model="form.hexagonal" type="radio" :value="true" />
                         <span class="card-label">Hexagonal modules</span>
-                        <span class="card-hint">Domain driven bounded contexts with ports and adapters.</span>
+                        <span class="card-hint">Hexagonal feature modules: <code>app</code>, <code>kernel</code>, <code>platform</code> and one module per feature, with use cases, ports and adapters.</span>
                     </label>
                 </div>
                 <template v-if="form.hexagonal">
                     <div class="fields nested">
                         <label>
-                            <span>Bounded contexts, comma separated</span>
-                            <input v-model.trim="form.contexts" spellcheck="false" />
+                            <span>Features, comma separated</span>
+                            <input v-model.trim="form.features" spellcheck="false" />
                         </label>
                     </div>
-                    <div v-if="contextNames.length" class="fields nested">
-                        <label v-for="context in contextNames" :key="context">
-                            <span>Main aggregate of {{ context }}</span>
-                            <input v-model.trim="aggregates[context]" :placeholder="defaultAggregate(context)" spellcheck="false" />
-                        </label>
-                    </div>
-                    <div class="choices nested">
-                        <label class="choice" :class="{ on: form.moduleLayout === 'layers' }">
-                            <input v-model="form.moduleLayout" type="radio" value="layers" />
-                            <span class="card-label">Three modules per context</span>
-                            <span class="card-hint"><code>domain</code>, <code>application</code> and <code>adapters</code>. Gradle keeps each layer from seeing the one above it.</span>
-                        </label>
-                        <label class="choice" :class="{ on: form.moduleLayout === 'single' }">
-                            <input v-model="form.moduleLayout" type="radio" value="single" />
-                            <span class="card-label">One module per context</span>
-                            <span class="card-hint">A package per layer. Fewer modules, split later when a context grows.</span>
+                    <div v-if="featureNames.length" class="fields nested">
+                        <label v-for="feature in featureNames" :key="feature">
+                            <span>Main aggregate of {{ feature }}</span>
+                            <input v-model.trim="aggregates[feature]" :placeholder="defaultAggregate(feature)" spellcheck="false" />
                         </label>
                     </div>
                 </template>

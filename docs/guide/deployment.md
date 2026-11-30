@@ -131,7 +131,7 @@ The file is written once and is yours from then on: add a database, replicas or 
 
 To use it:
 
-1. Install Railway's package where the file is: `npm install railway`.
+1. Install Railway's package in the project root, not in `.railway/`: `npm install --save-dev railway`. `railway config` and Railway's GitHub Action both look for it there.
 2. `railway login`, then `railway link`.
 3. Set the listed variables in Railway before the first deploy.
 4. `railway config plan` shows what would change, and `railway config apply` does it.
@@ -151,11 +151,12 @@ A new project can start with all of this. Answer yes to "Deploy to Railway" in t
 It writes:
 
 - `.railway/railway.ts` with the app service, the health check, and with Postgres a database whose `DATABASE_URL` the app reads. `Database.kt` accepts Railway's `postgresql://` URL as it is. With sign in, `SESSION_SECRET` is kept in Railway with `preserve()`.
-- `.railway/package.json` with Railway's package pinned.
+- `package.json` in the project root, with Railway's package pinned. Railway's CLI and its GitHub Action only look for it there, so `railway config` finds `railway.ts` from the project root.
 - `.github/workflows/deploy.yml`, which runs `railway up` with the pinned CLI. The service has no `source`, so Railway deploys only when this workflow says so.
-- `.github/workflows/railway-config.yml`, which posts a plan on pull requests that change `.railway/` and applies it when they merge.
+- `.github/workflows/railway-config.yml`, which posts a plan on pull requests that change `.railway/` or `package.json`, and applies exactly that plan when they merge. It uses Railway's `railwayapp/config` action, pinned to a commit, with the pinned CLI.
+- With Dependabot, a weekly update for the Railway package too.
 
-The Dockerfile is always added, since Railway builds with it. The project README lists the one-time steps: create the project, apply the configuration, set the secrets, and save a project token as the `RAILWAY_TOKEN` repository secret.
+The Dockerfile is always added, since Railway builds with it. The project README has a Railway guide: the commands for the one-time setup, from `railway init` to the first `railway up` and a public domain, how to save a project token as the `RAILWAY_TOKEN` repository secret, how to change the infrastructure day to day, and what to check when a deploy fails.
 
 ## A plain server
 

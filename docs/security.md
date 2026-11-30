@@ -339,7 +339,7 @@ Install Ktor's `XForwardedHeaders` or `ForwardedHeaders`. Without it, the origin
 
 ktor-svelte runs other people's code in three places, and it is worth knowing which.
 
-**The setup script.** `setup.sh` and `setup.ps1` ask Maven Central for the latest version, download `scripts/Setup.java` for that version's tag from this repository over HTTPS, and run it with your `java`. Nothing is installed globally. The shell script does nothing until it has arrived completely, and both scripts refuse a version that is not made of letters, digits, dots and dashes. If you would rather read the code first, download it and run it yourself:
+**The setup script.** `setup.sh` and `setup.ps1` ask Maven Central for the latest version, unless you pass `--version`, download `scripts/Setup.java` for that version's tag from this repository over HTTPS, and run it with your `java`. With `--version=main`, they download it from the `main` branch instead, and `Setup.java` clones `main` into `~/.ktor-svelte/main` and publishes it to your local Maven repository, so only use it to try unreleased changes. Nothing is installed globally. The shell script does nothing until it has arrived completely, and both scripts refuse a version that is not made of letters, digits, dots and dashes. If you would rather read the code first, download it and run it yourself:
 
 ```bash
 curl -fsSLO https://raw.githubusercontent.com/nijasc/ktor-svelte/v<version>/scripts/Setup.java

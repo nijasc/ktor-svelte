@@ -32,14 +32,14 @@ public class Setup {
     private static final Pattern PROJECT_NAME = Pattern.compile("[a-zA-Z][a-zA-Z0-9_-]*");
     private static final Pattern PACKAGE_NAME = Pattern.compile("[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)*");
     private static final Pattern LOCALES = Pattern.compile("[a-z]{2,3}(-[A-Za-z0-9]{2,8})*(,[a-z]{2,3}(-[A-Za-z0-9]{2,8})*)*");
-    private static final Pattern CONTEXTS = Pattern.compile("[a-z][a-z0-9]*(,[a-z][a-z0-9]*)*");
+    private static final Pattern FEATURES = Pattern.compile("[a-z][a-z0-9]*(,[a-z][a-z0-9]*)*");
     private static final Pattern AGGREGATE = Pattern.compile("[A-Z][A-Za-z0-9]*");
     private static final String LICENSE_TEXTS =
         "https://raw.githubusercontent.com/github/choosealicense.com/b851d0a602dc4db48a913cccd3a670b9183eeb09/_licenses/";
     private static final List<String> LICENSES = List.of("none", "MIT", "Apache-2.0", "BSD-3-Clause", "MPL-2.0", "GPL-3.0", "AGPL-3.0");
     private static final Pattern LICENSE_HOLDER = Pattern.compile("[^\\r\\n\\[\\]]+");
     private static final Pattern BRANCH_NAME = Pattern.compile("[A-Za-z0-9][A-Za-z0-9._/-]*");
-    private static final List<String> RESERVED_CONTEXTS = List.of("build", "frontend", "gradle", "src", "shared", "kernel");
+    private static final List<String> RESERVED_FEATURES = List.of("app", "auth", "build", "features", "frontend", "gradle", "platform", "src");
     private static final List<String> LAYERS = List.of("domain", "application", "adapters");
     private static final List<String> MANAGERS = List.of("bun", "pnpm", "npm", "yarn");
     private static final boolean WINDOWS = System.getProperty("os.name", "").startsWith("Windows");
@@ -120,10 +120,12 @@ public class Setup {
         boolean flyway = database && confirm("flyway", "Add Flyway migrations?", true);
         boolean exposedTime = database && confirm("exposed-time", "Add Exposed dates and times (timestamp, date and datetime columns)?", true);
         UI.section("Architecture");
-        Hexagon hexagon = confirm("hexagonal", "Split the backend into domain driven, hexagonal modules?", false) ? askHexagon() : null;
+        Hexagon hexagon = confirm("hexagonal", "Split the backend into hexagonal feature modules (app, platform and one module per feature)?", true) ? askHexagon(auth) : null;
         boolean conventions = hexagon != null || confirm("conventions", "Add a convention plugin in build-logic, for multi-module projects?", false);
         UI.section("Workflow");
-        boolean flatPackages = confirm("idea-ext", "Skip package folders, so IntelliJ treats src/main/kotlin as " + packageName + " (uses the idea-ext plugin)?", true);
+        boolean flatPackages = confirm("idea-ext", hexagon != null
+            ? "Skip package folders, so each module's src/main/kotlin holds its package, such as " + packageName + ".notes (uses the idea-ext plugin)?"
+            : "Skip package folders, so IntelliJ treats src/main/kotlin as " + packageName + " (uses the idea-ext plugin)?", true);
         boolean actions = confirm("github-actions", "Add a GitHub Actions workflow?", true);
         boolean releasePlease = actions && confirm("release-please", "Add release-please, which sets the version and writes releases from your commit messages?", false);
         boolean commitCheck = confirm("conventional-commits", "Check commit messages for Conventional Commits in a local git hook?", releasePlease);
@@ -156,9 +158,9 @@ public class Setup {
                 UI.section("It writes");
                 UI.tree(planned, name);
                 UI.section("Then it runs");
-                UI.item("svelteInit: the SvelteKit app in frontend/ and the IntelliJ run configurations");
+                UI.item("svelteInit: the SvelteKit app in frontend/, the IntelliJ run configurations and the frontend as an IntelliJ module");
                 if (liveTemplates) UI.item("svelteLiveTemplates --install: the live templates in IntelliJ and WebStorm");
-                UI.item("the start page, ESLint and Prettier" + (auth ? ", and the sign in pages" : ""));
+                UI.item("the start page, ESLint and Prettier" + (hexagon != null ? ", a page per feature" : "") + (auth ? ", and the sign in pages" : ""));
                 UI.item(manager + " install: the frontend packages");
                 UI.item("svelteRun --script=format and svelteSync: formatted sources and the generated frontend files");
                 if (generateTs) UI.item("svelteGenerateTs: the TypeScript client in frontend/src/lib/api");
@@ -182,6 +184,7 @@ public class Setup {
         writeFrontendLinting(directory, tailwind || lucide || i18n);
         Files.writeString(directory.resolve("frontend/src/routes/+page.svelte"), startPage(daisy, tailwind, lucide, i18n, auth, generateTs, database, hexagon));
         if (auth) writeAuthPages(directory, daisy, tailwind, i18n);
+        if (hexagon != null) writeFeaturePages(directory, hexagon, daisy, tailwind, generateTs);
         installPackages(directory, manager);
         gradle(directory, "Formatting the frontend", "svelteRun", "--script=format");
         gradle(directory, "Syncing the frontend libraries", "svelteSync");
@@ -195,7 +198,8 @@ public class Setup {
         next.add("cd " + name);
         if (database) next.add("docker compose up -d");
         next.add((WINDOWS ? "gradlew.bat" : "./gradlew") + " svelteDevAll");
-        UI.done(name, System.nanoTime() - started, next, "Then open http://localhost:8080. In IntelliJ, open the folder and run the Dev configuration.");
+        UI.done(name, System.nanoTime() - started, next,
+            "Then open http://localhost:8080. In IntelliJ, open the folder and run the " + (hexagon != null ? "app: Dev" : "Dev") + " configuration.");
         if (openIdea) openInIntellij(idea, directory);
     }
 
@@ -206,16 +210,24 @@ public class Setup {
     ) throws Exception {
         Files.createDirectories(directory);
         writeWrapper(directory, versions);
-        Files.writeString(directory.resolve("settings.gradle.kts"), settings(name, conventions, hexagon));
+        Files.writeString(directory.resolve("settings.gradle.kts"), settings(name, conventions, hexagon, auth));
         Files.writeString(directory.resolve("gradle.properties"), "org.gradle.configuration-cache=true\nkotlin.code.style=official\n");
         Files.writeString(directory.resolve(".gitignore"), GITIGNORE);
         Files.writeString(directory.resolve(".editorconfig"), EDITORCONFIG);
         Files.writeString(directory.resolve("gradle/libs.versions.toml"), versionCatalog(versions, auth, database, flyway, flatPackages, conventions, hexagon, extras.exposedTime()));
-        Files.writeString(directory.resolve("build.gradle.kts"), buildScript(packageName, auth, database, flyway, flatPackages, conventions, tailwind, daisy, lucide, i18n, locales, strategy, hexagon, releasePlease)
-            .replace("    implementation(libs.exposed.jdbc)\n",
-                extras.exposedTime() ? "    implementation(libs.exposed.jdbc)\n    implementation(libs.exposed.kotlin.datetime)\n" : "    implementation(libs.exposed.jdbc)\n"));
-        if (conventions) writeBuildLogic(directory, hexagon != null);
-        if (hexagon != null) writeHexagon(directory, packageName, hexagon, database, extras.exposedTime());
+        if (hexagon == null) {
+            Files.writeString(directory.resolve("build.gradle.kts"), buildScript(packageName, auth, database, flyway, flatPackages, conventions, tailwind, daisy, lucide, i18n, locales, strategy, releasePlease, extras.agents())
+                .replace("    implementation(libs.exposed.jdbc)\n",
+                    extras.exposedTime() ? "    implementation(libs.exposed.jdbc)\n    implementation(libs.exposed.kotlin.datetime)\n" : "    implementation(libs.exposed.jdbc)\n"));
+        } else {
+            Files.writeString(directory.resolve("build.gradle.kts"), rootHexagonBuild());
+        }
+        if (conventions) writeBuildLogic(directory, hexagon != null, packageName, flatPackages);
+        if (hexagon != null) {
+            HexagonOptions options = new HexagonOptions(generateTs, tailwind, daisy, lucide, i18n, locales, strategy, auth, database, flyway,
+                extras.exposedTime(), flatPackages, releasePlease, extras.agents(), extras.railway() != null);
+            writeHexagon(directory, name, packageName, hexagon, options);
+        }
         Files.writeString(directory.resolve(".env.example"), envExample(name, auth, database));
         if (auth || database) Files.writeString(directory.resolve(".env"), localEnv(name, auth, database));
         Files.writeString(directory.resolve("README.md"), projectReadme(name, auth, database, flyway, flatPackages, conventions, docker, hexagon, releasePlease, commitCheck, dependabot, extras.railway(), extras.exposedTime()));
@@ -224,22 +236,24 @@ public class Setup {
                 hexagon, docker, actions, releasePlease, commitCheck, dependabot, extras.railway(), extras.exposedTime());
             writeAgentFiles(directory, guide);
         }
-        Path source = flatPackages ? directory.resolve("src/main/kotlin") : directory.resolve("src/main/kotlin").resolve(packageName.replace('.', '/'));
-        Files.createDirectories(source);
-        Files.writeString(source.resolve("Application.kt"), application(packageName, generateTs, auth, database, hexagon, extras.railway() != null));
-        Files.writeString(source.resolve("Env.kt"), fill(ENV_KT, packageName));
-        Files.writeString(source.resolve("Errors.kt"), errorsSource(packageName, hexagon));
-        if (auth) Files.writeString(source.resolve("Auth.kt"), fill(AUTH_KT, packageName));
-        if (auth) Files.writeString(source.resolve(database ? "DatabaseUserStore.kt" : "MemoryUserStore.kt"), fill(database ? DATABASE_USER_STORE_KT : MEMORY_USER_STORE_KT, packageName));
-        if (database) Files.writeString(source.resolve("Database.kt"), fill(databaseSource(packageName, auth, flyway, hexagon, extras.exposedTime()), packageName));
-        Files.createDirectories(directory.resolve("src/main/resources"));
-        Files.writeString(directory.resolve("src/main/resources/logback.xml"), LOGBACK);
-        if (flyway) writeMigration(directory, auth, hexagon, extras.exposedTime());
+        if (hexagon == null) {
+            Path source = flatPackages ? directory.resolve("src/main/kotlin") : directory.resolve("src/main/kotlin").resolve(packageName.replace('.', '/'));
+            Files.createDirectories(source);
+            Files.writeString(source.resolve("Application.kt"), application(packageName, generateTs, auth, database, extras.railway() != null));
+            Files.writeString(source.resolve("Env.kt"), fill(ENV_KT, packageName));
+            Files.writeString(source.resolve("Errors.kt"), fill(ERRORS_KT, packageName));
+            if (auth) Files.writeString(source.resolve("Auth.kt"), fill(AUTH_KT, packageName));
+            if (auth) Files.writeString(source.resolve(database ? "DatabaseUserStore.kt" : "MemoryUserStore.kt"), fill(database ? DATABASE_USER_STORE_KT : MEMORY_USER_STORE_KT, packageName));
+            if (database) Files.writeString(source.resolve("Database.kt"), fill(databaseSource(auth, flyway, extras.exposedTime()), packageName));
+            Files.createDirectories(directory.resolve("src/main/resources"));
+            Files.writeString(directory.resolve("src/main/resources/logback.xml"), LOGBACK);
+            if (flyway) writeMigration(directory, auth, null, extras.exposedTime());
+        }
         if (i18n) writeMessages(directory, locales);
         if (database) Files.writeString(directory.resolve("compose.yaml"), COMPOSE);
-        if (docker) writeDocker(directory, manager);
+        if (docker) writeDocker(directory, manager, hexagon != null);
         if (actions) writeWorkflow(directory, manager);
-        if (dependabot) writeDependabot(directory, manager, actions);
+        if (dependabot) writeDependabot(directory, manager, actions, extras.railway() != null);
         if (releasePlease) writeReleasePlease(directory, name, extras.railway());
         if (extras.railway() != null) writeRailway(directory, name, auth, database, extras.railway());
         if (commitCheck) writeCommitHook(directory);
@@ -257,23 +271,25 @@ public class Setup {
         return template.replace("__PACKAGE__", packageName);
     }
 
-    private Hexagon askHexagon() throws IOException {
-        List<String> names = Arrays.asList(ask("contexts", "Bounded contexts, comma separated", "orders", CONTEXTS, "Use lowercase names such as catalog,orders.").split(","));
-        if (names.stream().distinct().count() != names.size()) throw new SetupException("Each bounded context needs its own name.");
-        for (String context : names) {
-            if (RESERVED_CONTEXTS.contains(context)) throw new SetupException("A bounded context cannot be called " + context + ". Pick another name.");
-        }
-        List<BoundedContext> contexts = new ArrayList<>();
-        for (String context : names) {
-            String aggregate = ask("aggregate-" + context, "Main aggregate of " + context, defaultAggregate(context), AGGREGATE, "Use a class name such as Order.");
-            if (contexts.stream().anyMatch(other -> other.aggregate().equals(aggregate))) {
-                throw new SetupException("Two contexts cannot both have an aggregate called " + aggregate + ".");
+    private Hexagon askHexagon(boolean auth) throws IOException {
+        if (!flags.containsKey("features") && flags.containsKey("contexts")) flags.put("features", flags.get("contexts"));
+        List<String> names = Arrays.asList(ask("features", "Features, comma separated", "notes", FEATURES, "Use lowercase names such as catalog,orders.").split(","));
+        if (names.stream().distinct().count() != names.size()) throw new SetupException("Each feature needs its own name.");
+        for (String feature : names) {
+            if (RESERVED_FEATURES.contains(feature)) {
+                throw new SetupException("A feature cannot be called " + feature + (feature.equals("auth") ? ". Sign in is its own feature when you add it." : ". Pick another name."));
             }
-            contexts.add(new BoundedContext(context, aggregate));
         }
-        boolean layered = choose("module-layout", "Modules per context (layers: domain, application and adapters modules, single: one module with a package per layer)", List.of("layers", "single")).equals("layers");
-        boolean kernel = confirm("shared-kernel", "Add a shared kernel module for code every context uses?", false);
-        return new Hexagon(contexts, layered, kernel);
+        List<Feature> features = new ArrayList<>();
+        for (String feature : names) {
+            String aggregate = ask("aggregate-" + feature, "Main aggregate of " + feature, defaultAggregate(feature), AGGREGATE, "Use a class name such as Order.");
+            if (features.stream().anyMatch(other -> other.aggregate().equals(aggregate))) {
+                throw new SetupException("Two features cannot both have an aggregate called " + aggregate + ".");
+            }
+            if (auth && aggregate.equals("User")) throw new SetupException("The auth feature already has a User. Pick another aggregate for " + feature + ".");
+            features.add(new Feature(feature, aggregate));
+        }
+        return new Hexagon(features);
     }
 
     private Railway askRailway(boolean releasePlease) throws IOException {
@@ -286,8 +302,8 @@ public class Setup {
         return new Railway(deployOn, branch, releasePlease);
     }
 
-    private static String defaultAggregate(String context) {
-        String singular = context.length() > 3 && context.endsWith("s") && !context.endsWith("ss") ? context.substring(0, context.length() - 1) : context;
+    private static String defaultAggregate(String feature) {
+        String singular = feature.length() > 3 && feature.endsWith("s") && !feature.endsWith("ss") ? feature.substring(0, feature.length() - 1) : feature;
         return Character.toUpperCase(singular.charAt(0)) + singular.substring(1);
     }
 
@@ -440,6 +456,7 @@ public class Setup {
     }
 
     private Versions resolveVersions() throws Exception {
+        if ("main".equals(flags.get("version")) && !flags.containsKey("local-build")) return mainSnapshot();
         String local = flags.get("local-build");
         if (local != null) {
             Path root = Path.of(local).toAbsolutePath();
@@ -451,8 +468,34 @@ public class Setup {
         return parseVersions(release, download(REPOSITORY + "/v" + release + "/gradle/libs.versions.toml"));
     }
 
+    private Versions mainSnapshot() throws Exception {
+        if (!isOnPath("git")) throw new SetupException("--version=main needs git to fetch the main branch.");
+        Path checkout = Path.of(System.getProperty("user.home"), ".ktor-svelte", "main");
+        if (Files.isDirectory(checkout.resolve(".git"))) {
+            run(checkout, "git", "fetch", "--depth", "1", "origin", "main");
+            run(checkout, "git", "reset", "--hard", "FETCH_HEAD");
+        } else {
+            Files.createDirectories(checkout.getParent());
+            run(checkout.getParent(), "git", "clone", "--depth", "1", "--branch", "main", GIT_REPOSITORY, checkout.toString());
+        }
+        Path wrapper = checkout.resolve(WINDOWS ? "gradlew.bat" : "gradlew");
+        checkout.resolve("gradlew").toFile().setExecutable(true);
+        UI.note("Publishing the main branch to your local Maven repository as " + MAIN_SNAPSHOT);
+        run(checkout, wrapper.toString(), "publishToMavenLocal", "-PreleaseVersion=" + MAIN_SNAPSHOT, "--console=plain", "-q");
+        Versions versions = parseVersions(MAIN_SNAPSHOT, Files.readString(checkout.resolve("gradle/libs.versions.toml")));
+        versions.wrapperSource = checkout;
+        versions.mavenLocal = true;
+        return versions;
+    }
+
+    private static void run(Path directory, String... command) throws Exception {
+        Process process = new ProcessBuilder(command).directory(directory.toFile()).redirectErrorStream(true).start();
+        String output = new String(process.getInputStream().readAllBytes());
+        if (process.waitFor() != 0) throw new SetupException(String.join(" ", command) + " failed in " + directory + ":\n" + output);
+    }
+
     private Optional<String> newerRelease(String release) {
-        if (!flags.containsKey("version") || flags.containsKey("local-build")) return Optional.empty();
+        if (!flags.containsKey("version") || flags.containsKey("local-build") || MAIN.equals(flags.get("version"))) return Optional.empty();
         try {
             String latest = latestRelease();
             return compareVersions(latest, release) > 0 ? Optional.of(latest) : Optional.empty();
@@ -497,6 +540,7 @@ public class Setup {
         versions.postgresql = catalogVersion(catalog, "postgresql");
         versions.flyway = catalogVersion(catalog, "flyway");
         versions.ideaExt = catalogVersion(catalog, "ideaExt");
+        versions.junit = catalogVersion(catalog, "junit");
         return versions;
     }
 
@@ -513,8 +557,9 @@ public class Setup {
         Files.createDirectories(directory.resolve("gradle/wrapper"));
         for (String file : List.of("gradlew", "gradlew.bat", "gradle/wrapper/gradle-wrapper.jar", "gradle/wrapper/gradle-wrapper.properties")) {
             Path target = directory.resolve(file);
-            if (versions.localBuild != null) {
-                Files.copy(versions.localBuild.resolve(file), target, StandardCopyOption.REPLACE_EXISTING);
+            Path source = versions.localBuild != null ? versions.localBuild : versions.wrapperSource;
+            if (source != null) {
+                Files.copy(source.resolve(file), target, StandardCopyOption.REPLACE_EXISTING);
             } else {
                 HttpResponse<InputStream> response = get(REPOSITORY + "/v" + versions.release + "/" + file);
                 try (InputStream body = response.body()) {
@@ -525,26 +570,11 @@ public class Setup {
         directory.resolve("gradlew").toFile().setExecutable(true);
     }
 
-    private String settings(String name, boolean conventions, Hexagon hexagon) {
+    private String settings(String name, boolean conventions, Hexagon hexagon, boolean auth) {
         String base = baseSettings(name, conventions);
         if (hexagon == null) return base;
-        StringBuilder text = new StringBuilder(base).append("\n");
-        text.append("enableFeaturePreview(\"TYPESAFE_PROJECT_ACCESSORS\")\n\n");
-        if (hexagon.layered()) {
-            text.append("fun boundedContext(name: String) {\n");
-            text.append("    listOf(\"domain\", \"application\", \"adapters\").forEach { layer ->\n");
-            text.append("        include(\"$name-$layer\")\n");
-            text.append("        project(\":$name-$layer\").projectDir = file(\"$name/$layer\")\n");
-            text.append("    }\n}\n\n");
-            if (hexagon.kernel()) text.append("include(\"shared-kernel\")\n");
-            for (BoundedContext context : hexagon.contexts()) text.append("boundedContext(\"").append(context.name()).append("\")\n");
-        } else {
-            List<String> modules = new ArrayList<>();
-            if (hexagon.kernel()) modules.add("\"shared-kernel\"");
-            hexagon.contexts().forEach(context -> modules.add("\"" + context.name() + "\""));
-            text.append("include(").append(String.join(", ", modules)).append(")\n");
-        }
-        return text.toString();
+        String features = featureNames(hexagon, auth).stream().map(feature -> "\":features:" + feature + "\"").collect(Collectors.joining(", "));
+        return base + "\nenableFeaturePreview(\"TYPESAFE_PROJECT_ACCESSORS\")\n\ninclude(\":app\", \":kernel\", \":platform\")\ninclude(" + features + ")\n";
     }
 
     private String baseSettings(String name, boolean conventions) {
@@ -553,109 +583,172 @@ public class Setup {
         StringBuilder text = new StringBuilder("pluginManagement {\n");
         if (conventions) text.append("    includeBuild(\"build-logic\")\n");
         if (gradlePath != null) text.append("    includeBuild(\"").append(gradlePath).append("\")\n");
-        text.append("    repositories {\n        gradlePluginPortal()\n        mavenCentral()\n    }\n}\n\n");
-        text.append("dependencyResolutionManagement {\n    repositories {\n        mavenCentral()\n    }\n}\n\n");
+        String snapshots = MAIN.equals(flags.get("version")) && local == null ? "        mavenLocal()\n" : "";
+        text.append("    repositories {\n").append(snapshots).append("        gradlePluginPortal()\n        mavenCentral()\n    }\n}\n\n");
+        text.append("dependencyResolutionManagement {\n    repositories {\n").append(snapshots).append("        mavenCentral()\n    }\n}\n\n");
         text.append("rootProject.name = \"").append(name).append("\"\n");
         if (gradlePath != null) text.append("\nincludeBuild(\"").append(gradlePath).append("\")\n");
         return text.toString();
     }
 
-    private static void writeHexagon(Path directory, String packageName, Hexagon hexagon, boolean database, boolean exposedTime) throws IOException {
-        if (hexagon.kernel()) {
-            Path kernel = directory.resolve("shared-kernel");
-            writeModuleBuild(kernel, false, List.of());
-            Path source = packageFolder(kernel, packageName + ".kernel");
-            Files.writeString(source.resolve("DomainException.kt"), kotlinFile(packageName + ".kernel", List.of(), DOMAIN_EXCEPTION_KT));
-        }
-        for (BoundedContext context : hexagon.contexts()) {
-            String base = packageName + "." + context.name();
-            Path domain = hexagon.layered() ? directory.resolve(context.name()).resolve("domain") : directory.resolve(context.name());
-            Path application = hexagon.layered() ? directory.resolve(context.name()).resolve("application") : domain;
-            Path adapters = hexagon.layered() ? directory.resolve(context.name()).resolve("adapters") : domain;
-            List<String> adapterLibraries = new ArrayList<>(List.of("implementation(libs.ktor.server.core)", "implementation(libs.ktor.svelte.server)"));
-            if (database) adapterLibraries.add("implementation(libs.exposed.jdbc)");
-            if (exposedTime) adapterLibraries.add("implementation(libs.exposed.kotlin.datetime)");
-            if (hexagon.layered()) {
-                writeModuleBuild(domain, false, hexagon.kernel() ? List.of("api(projects.sharedKernel)") : List.of());
-                writeModuleBuild(application, false, List.of("api(projects." + accessor(context.name() + "-domain") + ")"));
-                List<String> adapterDependencies = new ArrayList<>();
-                adapterDependencies.add("api(projects." + accessor(context.name() + "-application") + ")");
-                adapterDependencies.addAll(adapterLibraries);
-                writeModuleBuild(adapters, true, adapterDependencies);
-            } else {
-                List<String> dependencies = new ArrayList<>();
-                if (hexagon.kernel()) dependencies.add("api(projects.sharedKernel)");
-                dependencies.addAll(adapterLibraries);
-                writeModuleBuild(domain, true, dependencies);
-            }
-            String aggregate = context.aggregate();
-            String variable = Character.toLowerCase(aggregate.charAt(0)) + aggregate.substring(1);
-            String names = "__AGGREGATE__";
-            Path domainSource = packageFolder(domain, base + ".domain");
-            String invariant = hexagon.kernel()
-                ? "        if (name.isBlank()) throw DomainException(\"" + aggregate + " needs a name.\")\n"
-                : "        require(name.isNotBlank()) { \"" + aggregate + " needs a name.\" }\n";
-            Files.writeString(
-                domainSource.resolve(aggregate + ".kt"),
-                kotlinFile(base + ".domain", hexagon.kernel() ? List.of(packageName + ".kernel.DomainException") : List.of(), AGGREGATE_KT.replace("__INVARIANT__\n", invariant).replace(names, aggregate)));
-            Path applicationSource = packageFolder(application, base + ".application");
-            Files.writeString(
-                applicationSource.resolve(aggregate + "Repository.kt"),
-                kotlinFile(base + ".application", List.of(base + ".domain." + aggregate), REPOSITORY_KT.replace(names, aggregate).replace("__VARIABLE__", variable)));
-            Files.writeString(
-                applicationSource.resolve(aggregate + "Service.kt"),
-                kotlinFile(
-                    base + ".application",
-                    List.of(base + ".domain." + aggregate, base + ".domain." + aggregate + "Id", "java.util.UUID"),
-                    SERVICE_KT.replace(names, aggregate).replace("__VARIABLE__", variable)));
-            Path web = packageFolder(adapters, base + ".adapters.web");
-            Files.writeString(
-                web.resolve(aggregate + "Routes.kt"),
-                kotlinFile(
-                    base + ".adapters.web",
-                    List.of(
-                        "io.github.nijasc.ktor.svelte.Validated",
-                        "io.github.nijasc.ktor.svelte.Validator",
-                        "io.ktor.http.HttpStatusCode",
-                        "io.ktor.openapi.JsonSchema",
-                        "io.ktor.server.request.receive",
-                        "io.ktor.server.response.respond",
-                        "io.ktor.server.routing.Route",
-                        "io.ktor.server.routing.get",
-                        "io.ktor.server.routing.post",
-                        "io.ktor.server.routing.route",
-                        "kotlinx.serialization.Serializable",
-                        base + ".application." + aggregate + "Service",
-                        base + ".domain." + aggregate),
-                    ROUTES_KT.replace(names, aggregate).replace("__CONTEXT__", context.name())));
-            Path persistence = packageFolder(adapters, base + ".adapters.persistence");
-            List<String> repositoryImports = List.of(base + ".application." + aggregate + "Repository", base + ".domain." + aggregate);
-            if (database) {
-                List<String> imports = new ArrayList<>(repositoryImports);
-                imports.addAll(List.of(
-                    base + ".domain." + aggregate + "Id",
-                    "kotlinx.coroutines.Dispatchers",
-                    "kotlinx.coroutines.withContext",
-                    "org.jetbrains.exposed.v1.core.Table",
-                    "org.jetbrains.exposed.v1.jdbc.selectAll",
-                    "org.jetbrains.exposed.v1.jdbc.transactions.transaction",
-                    "org.jetbrains.exposed.v1.jdbc.upsert"));
-                Files.writeString(
-                    persistence.resolve("Exposed" + aggregate + "Repository.kt"),
-                    kotlinFile(base + ".adapters.persistence", imports, EXPOSED_REPOSITORY_KT.replace(names, aggregate).replace("__VARIABLE__", variable).replace("__TABLE__", tableName(context))));
-            } else {
-                List<String> imports = new ArrayList<>(repositoryImports);
-                imports.add(base + ".domain." + aggregate + "Id");
-                imports.add("java.util.concurrent.ConcurrentHashMap");
-                Files.writeString(
-                    persistence.resolve("InMemory" + aggregate + "Repository.kt"),
-                    kotlinFile(base + ".adapters.persistence", imports, MEMORY_REPOSITORY_KT.replace(names, aggregate).replace("__VARIABLE__", variable)));
-            }
-        }
+    private static void writeHexagon(
+        Path directory, String name, String packageName, Hexagon hexagon, HexagonOptions options) throws IOException {
+        boolean flat = options.flatPackages();
+        Path kernel = directory.resolve("kernel");
+        writeModuleBuild(kernel, false, List.of());
+        Files.writeString(folder(kernel, packageName + ".kernel", "", flat, false).resolve("DomainException.kt"), kotlinFile(packageName + ".kernel", List.of(), DOMAIN_EXCEPTION_KT));
+        writePlatform(directory.resolve("platform"), packageName, options);
+        for (Feature feature : hexagon.features()) writeFeature(directory.resolve("features").resolve(feature.name()), packageName, feature, options);
+        if (options.auth()) writeAuthFeature(directory.resolve("features/auth"), packageName, options);
+        Path app = directory.resolve("app");
+        Files.createDirectories(app);
+        Files.writeString(app.resolve("build.gradle.kts"), appBuildScript(name, packageName, hexagon, options));
+        Path appSource = folder(app, packageName, "", flat, false);
+        Files.writeString(appSource.resolve("Application.kt"), hexagonApplication(packageName, hexagon, options));
+        Files.writeString(appSource.resolve("Wiring.kt"), wiring(packageName, hexagon, options));
+        Path appTest = folder(app, packageName, "", flat, true);
+        Files.writeString(appTest.resolve("ApplicationTest.kt"), applicationTest(packageName, hexagon.features().get(0)));
+        Files.writeString(appTest.resolve("ArchitectureTest.kt"), fill(ARCHITECTURE_TEST_KT, packageName));
+        Files.createDirectories(app.resolve("src/main/resources"));
+        Files.writeString(app.resolve("src/main/resources/logback.xml"), LOGBACK);
+        if (options.flyway()) writeMigration(app, options.auth(), hexagon, options.exposedTime());
     }
 
-    private static String tableName(BoundedContext context) {
-        return context.name() + "_" + context.aggregate().replaceAll("([a-z0-9])([A-Z])", "$1_$2").toLowerCase(Locale.ROOT);
+    private static void writePlatform(Path module, String packageName, HexagonOptions options) throws IOException {
+        List<String> dependencies = new ArrayList<>(List.of(
+            "api(projects.kernel)",
+            "api(libs.ktor.server.core)",
+            "api(libs.ktor.svelte.server)",
+            "implementation(libs.ktor.server.status.pages)"));
+        if (options.database()) {
+            dependencies.add("api(libs.exposed.jdbc)");
+            if (options.exposedTime()) dependencies.add("api(libs.exposed.kotlin.datetime)");
+            dependencies.add("implementation(libs.hikari)");
+            dependencies.add("runtimeOnly(libs.postgresql)");
+        }
+        if (options.flyway()) {
+            dependencies.add("implementation(libs.flyway.core)");
+            dependencies.add("runtimeOnly(libs.flyway.postgresql)");
+        }
+        writeModuleBuild(module, false, dependencies);
+        String platformPackage = packageName + ".platform";
+        Path source = folder(module, platformPackage, "", options.flatPackages(), false);
+        Files.writeString(source.resolve("Env.kt"), kotlinFile(platformPackage, List.of("java.io.File"), PLATFORM_ENV_KT));
+        String handler = "        exception<DomainException> { call, cause ->\n"
+            + "            call.respond(HttpStatusCode.UnprocessableEntity, Problem(cause.message))\n"
+            + "        }\n";
+        Files.writeString(
+            source.resolve("Errors.kt"),
+            mergeImports(
+                fill(ERRORS_KT, platformPackage).replace("        exception<BadRequestException>", handler + "        exception<BadRequestException>"),
+                List.of(packageName + ".kernel.DomainException")));
+        if (options.database()) Files.writeString(source.resolve("Database.kt"), platformDatabase(platformPackage, options.flyway()));
+    }
+
+    private static String platformDatabase(String platformPackage, boolean flyway) {
+        List<String> imports = new ArrayList<>(List.of(
+            "com.zaxxer.hikari.HikariConfig",
+            "com.zaxxer.hikari.HikariDataSource",
+            "io.ktor.server.application.Application",
+            "io.ktor.server.application.ApplicationStarted",
+            "io.ktor.server.application.ApplicationStopped",
+            "kotlinx.coroutines.Dispatchers",
+            "kotlinx.coroutines.withContext",
+            "org.jetbrains.exposed.v1.jdbc.Database",
+            "org.jetbrains.exposed.v1.jdbc.transactions.transaction",
+            "java.net.URI",
+            "java.net.URLDecoder"));
+        if (flyway) {
+            imports.add("org.flywaydb.core.Flyway");
+        } else {
+            imports.add("org.jetbrains.exposed.v1.core.Table");
+            imports.add("org.jetbrains.exposed.v1.jdbc.SchemaUtils");
+        }
+        String signature = flyway ? "fun Application.configureDatabase() {\n" : "fun Application.configureDatabase(vararg tables: Table) {\n";
+        String schema = flyway
+            ? "        Flyway\n            .configure()\n            .dataSource(dataSource)\n            .load()\n            .migrate()\n"
+            : "        transaction { SchemaUtils.create(*tables) }\n";
+        return kotlinFile(platformPackage, imports, PLATFORM_DATABASE_KT.replace("__SIGNATURE__\n", signature).replace("__SCHEMA__\n", schema));
+    }
+
+    private static void writeFeature(Path module, String packageName, Feature feature, HexagonOptions options) throws IOException {
+        writeModuleBuild(module, true, List.of("api(projects.platform)"));
+        boolean flat = options.flatPackages();
+        String base = packageName + "." + feature.name();
+        String aggregate = feature.aggregate();
+        String port = plural(aggregate);
+        Map<String, String> names = Map.of(
+            "__AGGREGATE__", aggregate,
+            "__VARIABLE__", decapitalize(aggregate),
+            "__PORT__", port,
+            "__PORT_VARIABLE__", decapitalize(port),
+            "__FEATURE__", feature.name(),
+            "__TABLE__", tableName(feature),
+            "__BASE__", base,
+            "__KERNEL__", packageName + ".kernel",
+            "__PLATFORM__", packageName + ".platform");
+        writeTemplate(folder(module, base, "domain", flat, false).resolve(aggregate + ".kt"), base + ".domain", FEATURE_DOMAIN_KT, names);
+        Path application = folder(module, base, "application", flat, false);
+        writeTemplate(application.resolve(port + ".kt"), base + ".application", FEATURE_PORT_KT, names);
+        writeTemplate(application.resolve("Create" + aggregate + ".kt"), base + ".application", FEATURE_CREATE_KT, names);
+        writeTemplate(application.resolve("List" + port + ".kt"), base + ".application", FEATURE_LIST_KT, names);
+        writeTemplate(folder(module, base, "adapters.web", flat, false).resolve(aggregate + "Routes.kt"), base + ".adapters.web", FEATURE_ROUTES_KT, names);
+        Path persistence = folder(module, base, "adapters.persistence", flat, false);
+        writeTemplate(persistence.resolve("InMemory" + port + ".kt"), base + ".adapters.persistence", FEATURE_MEMORY_KT, names);
+        if (options.database()) writeTemplate(persistence.resolve("Exposed" + port + ".kt"), base + ".adapters.persistence", FEATURE_EXPOSED_KT, names);
+        writeTemplate(folder(module, base, "application", flat, true).resolve("Create" + aggregate + "Test.kt"), base + ".application", FEATURE_TEST_KT, names);
+    }
+
+    private static void writeAuthFeature(Path module, String packageName, HexagonOptions options) throws IOException {
+        writeModuleBuild(module, true, List.of("api(projects.platform)", "api(libs.ktor.server.auth)", "api(libs.ktor.server.sessions)"));
+        boolean flat = options.flatPackages();
+        String base = packageName + ".auth";
+        Map<String, String> names = Map.of("__BASE__", base, "__KERNEL__", packageName + ".kernel", "__PLATFORM__", packageName + ".platform");
+        writeTemplate(folder(module, base, "domain", flat, false).resolve("User.kt"), base + ".domain", AUTH_USER_KT, names);
+        Path application = folder(module, base, "application", flat, false);
+        writeTemplate(application.resolve("Users.kt"), base + ".application", AUTH_USERS_KT, names);
+        writeTemplate(application.resolve("PasswordHasher.kt"), base + ".application", AUTH_PASSWORD_HASHER_KT, names);
+        writeTemplate(application.resolve("RegisterUser.kt"), base + ".application", AUTH_REGISTER_KT, names);
+        writeTemplate(application.resolve("SignIn.kt"), base + ".application", AUTH_SIGN_IN_KT, names);
+        writeTemplate(folder(module, base, "adapters.web", flat, false).resolve("AuthRoutes.kt"), base + ".adapters.web", AUTH_ROUTES_KT, names);
+        writeTemplate(folder(module, base, "adapters.security", flat, false).resolve("Pbkdf2PasswordHasher.kt"), base + ".adapters.security", AUTH_PBKDF2_KT, names);
+        Path persistence = folder(module, base, "adapters.persistence", flat, false);
+        writeTemplate(persistence.resolve("InMemoryUsers.kt"), base + ".adapters.persistence", AUTH_MEMORY_USERS_KT, names);
+        if (options.database()) writeTemplate(persistence.resolve("ExposedUsers.kt"), base + ".adapters.persistence", AUTH_EXPOSED_USERS_KT, names);
+        writeTemplate(folder(module, base, "application", flat, true).resolve("SignInTest.kt"), base + ".application", AUTH_TEST_KT, names);
+    }
+
+    private static void writeTemplate(Path file, String packageName, String template, Map<String, String> names) throws IOException {
+        String text = template;
+        for (Map.Entry<String, String> name : names.entrySet().stream().sorted((left, right) -> right.getKey().length() - left.getKey().length()).collect(Collectors.toList())) {
+            text = text.replace(name.getKey(), name.getValue());
+        }
+        List<String> lines = text.lines().collect(Collectors.toList());
+        List<String> imports = lines.stream().takeWhile(line -> line.startsWith("import ")).map(line -> line.substring("import ".length())).collect(Collectors.toList());
+        String body = String.join("\n", lines.subList(imports.size(), lines.size())).replaceFirst("^\n", "") + "\n";
+        Files.writeString(file, kotlinFile(packageName, imports, body));
+    }
+
+    private static Path folder(Path module, String modulePackage, String subPackage, boolean flat, boolean test) throws IOException {
+        Path root = module.resolve(test ? "src/test/kotlin" : "src/main/kotlin");
+        String relative = flat ? subPackage : subPackage.isEmpty() ? modulePackage : modulePackage + "." + subPackage;
+        Path folder = relative.isEmpty() ? root : root.resolve(relative.replace('.', '/'));
+        Files.createDirectories(folder);
+        return folder;
+    }
+
+    private static String plural(String word) {
+        if (word.matches(".*[^aeiouAEIOU]y")) return word.substring(0, word.length() - 1) + "ies";
+        if (word.matches(".*(s|x|z|ch|sh)")) return word + "es";
+        return word + "s";
+    }
+
+    private static String decapitalize(String word) {
+        return Character.toLowerCase(word.charAt(0)) + word.substring(1);
+    }
+
+    private static String tableName(Feature feature) {
+        return feature.name() + "_" + feature.aggregate().replaceAll("([a-z0-9])([A-Z])", "$1_$2").toLowerCase(Locale.ROOT);
     }
 
     private static String accessor(String projectName) {
@@ -672,16 +765,178 @@ public class Setup {
         return text.toString();
     }
 
-    private static List<String> rootModules(Hexagon hexagon) {
-        return hexagon.contexts().stream()
-            .map(context -> "implementation(projects." + accessor(hexagon.layered() ? context.name() + "-adapters" : context.name()) + ")")
-            .collect(Collectors.toList());
+    private static List<String> featureNames(Hexagon hexagon, boolean auth) {
+        List<String> names = hexagon.features().stream().map(Feature::name).collect(Collectors.toList());
+        if (auth) names.add("auth");
+        return names;
     }
 
-    private static Path packageFolder(Path module, String packageName) throws IOException {
-        Path folder = module.resolve("src/main/kotlin").resolve(packageName.replace('.', '/'));
-        Files.createDirectories(folder);
-        return folder;
+    private static String rootHexagonBuild() {
+        return "plugins {\n"
+            + "    id(\"kotlin-conventions\") apply false\n"
+            + "    alias(libs.plugins.ktor) apply false\n"
+            + "    alias(libs.plugins.ktor.svelte) apply false\n"
+            + "}\n";
+    }
+
+    private static String appBuildScript(String name, String packageName, Hexagon hexagon, HexagonOptions options) {
+        StringBuilder imports = new StringBuilder();
+        if (options.daisy()) imports.append("import io.github.nijasc.ktor.svelte.gradle.DaisyTheme\n");
+        if (options.i18n()) imports.append("import io.github.nijasc.ktor.svelte.gradle.LocaleStrategy\n");
+        if (imports.length() > 0) imports.append("\n");
+        StringBuilder svelte = new StringBuilder("    frontendDir = layout.projectDirectory.dir(\"../frontend\")\n");
+        if (!options.agents()) svelte.append("    agentsGuide = false\n");
+        String libraries = svelteLibraries(options.tailwind(), options.daisy(), options.lucide(), options.i18n(), options.locales(), options.strategy());
+        if (!libraries.isEmpty()) svelte.append("    libraries {\n").append(libraries).append("    }\n");
+        if (options.flyway()) svelte.append("    utils {\n        flyway()\n    }\n");
+        StringBuilder dependencies = new StringBuilder("    implementation(projects.platform)\n");
+        featureNames(hexagon, options.auth()).forEach(feature -> dependencies.append("    implementation(projects.features.").append(accessor(feature)).append(")\n"));
+        dependencies.append("    implementation(libs.ktor.server.netty)\n    implementation(libs.logback)\n");
+        dependencies.append("    testImplementation(libs.ktor.server.test.host)\n    testImplementation(libs.konsist)\n");
+        return imports
+            + "plugins {\n"
+            + "    id(\"kotlin-conventions\")\n"
+            + "    id(\"io.ktor.plugin\")\n"
+            + "    application\n"
+            + "    id(\"io.github.nijasc.ktor-svelte\")\n"
+            + "}\n\n"
+            + "group = \"" + packageName + "\"\n"
+            + (options.releasePlease() ? "version = rootProject.file(\"version.txt\").readText().trim()\n\n" : "version = \"0.1.0\"\n\n")
+            + "application {\n    mainClass = \"" + packageName + ".ApplicationKt\"\n}\n\n"
+            + "ktor {\n"
+            + "    openApi {\n        enabled = true\n        codeInferenceEnabled = true\n        onlyCommented = false\n    }\n"
+            + "    fatJar {\n        archiveFileName = \"" + name + "-all.jar\"\n    }\n"
+            + "}\n\n"
+            + "tasks.named<JavaExec>(\"run\") {\n    workingDir = rootDir\n}\n\n"
+            + (options.flyway() ? "tasks.shadowJar {\n    mergeServiceFiles()\n}\n\n" : "")
+            + "svelte {\n" + svelte + "}\n\n"
+            + "dependencies {\n" + dependencies + "}\n";
+    }
+
+    private static String hexagonApplication(String packageName, Hexagon hexagon, HexagonOptions options) {
+        List<String> imports = new ArrayList<>(List.of(
+            "io.github.nijasc.ktor.svelte.Svelte",
+            "io.ktor.server.application.Application",
+            "io.ktor.server.application.install",
+            "io.ktor.server.engine.embeddedServer",
+            "io.ktor.server.netty.Netty",
+            "io.ktor.server.routing.routing",
+            packageName + ".platform.configureErrors",
+            packageName + ".platform.env"));
+        List<String> tables = new ArrayList<>();
+        StringBuilder routes = new StringBuilder();
+        for (Feature feature : hexagon.features()) {
+            String base = packageName + "." + feature.name();
+            String port = plural(feature.aggregate());
+            imports.add(base + ".adapters.web." + feature.name() + "Routes");
+            routes.append("        ").append(feature.name()).append("Routes(wiring.create").append(feature.aggregate())
+                .append(", wiring.list").append(port).append(")\n");
+            if (options.database() && !options.flyway()) {
+                imports.add(base + ".adapters.persistence." + feature.aggregate() + "Table");
+                tables.add(feature.aggregate() + "Table");
+            }
+        }
+        if (options.auth()) {
+            imports.add(packageName + ".auth.adapters.web.authRoutes");
+            imports.add(packageName + ".auth.adapters.web.configureAuth");
+            routes.append("        authRoutes(wiring.registerUser, wiring.signIn)\n");
+            if (options.database() && !options.flyway()) {
+                imports.add(packageName + ".auth.adapters.persistence.UserTable");
+                tables.add("UserTable");
+            }
+        }
+        if (options.database()) imports.add(packageName + ".platform.configureDatabase");
+        String start = options.database()
+            ? "    configureDatabase(" + String.join(", ", tables) + ")\n    app(Wiring.exposed())\n"
+            : "    app(Wiring.inMemory())\n";
+        return kotlinFile(packageName, imports, "")
+            + "fun main() {\n"
+            + "    val port = env(\"PORT\")?.toInt() ?: 8080\n"
+            + "    embeddedServer(Netty, port = port, module = Application::module).start(wait = true)\n"
+            + "}\n\n"
+            + "fun Application.module() {\n"
+            + start
+            + "}\n\n"
+            + "fun Application.app(wiring: Wiring) {\n"
+            + "    install(Svelte) {\n"
+            + (options.generateTs() ? "        generateTs = true\n" : "")
+            + (options.healthEndpoint() ? "        healthEndpoint = true\n" : "")
+            + "        transport {\n            json()\n            compression()\n        }\n"
+            + "    }\n"
+            + "    configureErrors()\n"
+            + (options.auth() ? "    configureAuth()\n" : "")
+            + "\n"
+            + "    routing {\n"
+            + routes
+            + "    }\n"
+            + "}\n";
+    }
+
+    private static String wiring(String packageName, Hexagon hexagon, HexagonOptions options) {
+        List<String> imports = new ArrayList<>();
+        List<String> parameters = new ArrayList<>();
+        List<String> useCases = new ArrayList<>();
+        List<String> memory = new ArrayList<>();
+        List<String> exposed = new ArrayList<>();
+        for (Feature feature : hexagon.features()) {
+            String base = packageName + "." + feature.name();
+            String aggregate = feature.aggregate();
+            String port = plural(aggregate);
+            String variable = decapitalize(port);
+            imports.add(base + ".application." + port);
+            imports.add(base + ".application.Create" + aggregate);
+            imports.add(base + ".application.List" + port);
+            imports.add(base + ".adapters.persistence.InMemory" + port);
+            if (options.database()) imports.add(base + ".adapters.persistence.Exposed" + port);
+            parameters.add(variable + ": " + port);
+            useCases.add("val create" + aggregate + " = Create" + aggregate + "(" + variable + ")");
+            useCases.add("val list" + port + " = List" + port + "(" + variable + ")");
+            memory.add("InMemory" + port + "()");
+            exposed.add("Exposed" + port + "()");
+        }
+        if (options.auth()) {
+            String base = packageName + ".auth";
+            imports.addAll(List.of(
+                base + ".application.PasswordHasher",
+                base + ".application.RegisterUser",
+                base + ".application.SignIn",
+                base + ".application.Users",
+                base + ".adapters.persistence.InMemoryUsers",
+                base + ".adapters.security.Pbkdf2PasswordHasher"));
+            if (options.database()) imports.add(base + ".adapters.persistence.ExposedUsers");
+            parameters.add("users: Users");
+            parameters.add("passwords: PasswordHasher");
+            useCases.add("val registerUser = RegisterUser(users, passwords)");
+            useCases.add("val signIn = SignIn(users, passwords)");
+            memory.addAll(List.of("InMemoryUsers()", "Pbkdf2PasswordHasher()"));
+            exposed.addAll(List.of("ExposedUsers()", "Pbkdf2PasswordHasher()"));
+        }
+        StringBuilder text = new StringBuilder("class Wiring(\n");
+        parameters.forEach(parameter -> text.append("    ").append(parameter).append(",\n"));
+        text.append(") {\n");
+        useCases.forEach(useCase -> text.append("    ").append(useCase).append("\n"));
+        text.append("\n    companion object {\n");
+        text.append("        fun inMemory(): Wiring = Wiring(").append(String.join(", ", memory)).append(")\n");
+        if (options.database()) text.append("\n        fun exposed(): Wiring = Wiring(").append(String.join(", ", exposed)).append(")\n");
+        text.append("    }\n}\n");
+        return kotlinFile(packageName, imports, text.toString());
+    }
+
+    private static String applicationTest(String packageName, Feature feature) {
+        return kotlinFile(packageName, List.of(
+            "io.ktor.client.request.get",
+            "io.ktor.client.request.post",
+            "io.ktor.client.request.setBody",
+            "io.ktor.client.statement.bodyAsText",
+            "io.ktor.http.ContentType",
+            "io.ktor.http.HttpStatusCode",
+            "io.ktor.http.contentType",
+            "io.ktor.server.testing.testApplication",
+            "kotlin.test.Test",
+            "kotlin.test.assertContains",
+            "kotlin.test.assertEquals"), APPLICATION_TEST_KT
+            .replace("__AGGREGATE__", feature.aggregate())
+            .replace("__FEATURE__", feature.name()));
     }
 
     private static void writeModuleBuild(Path module, boolean ktor, List<String> dependencies) throws IOException {
@@ -759,7 +1014,7 @@ public class Setup {
     private static void writeRailway(Path directory, String name, boolean auth, boolean database, Railway railway) throws IOException {
         Path folder = directory.resolve(".railway");
         Files.createDirectories(folder);
-        Files.writeString(folder.resolve("package.json"), RAILWAY_PACKAGE.replace("__NAME__", name));
+        Files.writeString(directory.resolve("package.json"), RAILWAY_PACKAGE.replace("__NAME__", name));
         Files.writeString(folder.resolve("railway.ts"), railwayConfig(name, auth, database));
         Files.createDirectories(directory.resolve(".github/workflows"));
         Files.writeString(directory.resolve(".github/workflows/railway-config.yml"), RAILWAY_CONFIG_WORKFLOW);
@@ -827,6 +1082,7 @@ public class Setup {
 
     private static String agentGuide(AgentGuide guide) {
         String source = guide.flatPackages() ? "src/main/kotlin" : "src/main/kotlin/" + guide.packageName().replace('.', '/');
+        String buildFile = guide.hexagon() == null ? "build.gradle.kts" : "app/build.gradle.kts";
         StringBuilder text = new StringBuilder("# ").append(guide.name()).append("\n\n");
         text.append("A Ktor backend and a SvelteKit frontend, served from one JAR on one port by [ktor-svelte](https://nijasc.github.io/ktor-svelte). ");
         text.append("The Kotlin package is `").append(guide.packageName()).append("`, and the frontend uses ").append(guide.manager()).append(".\n\n");
@@ -844,7 +1100,7 @@ public class Setup {
         text.append("| Frontend lint | `./gradlew svelteRun --script=lint` |\n");
         text.append("| Format everything | `./gradlew ktlintFormat` and `./gradlew svelteRun --script=format` |\n");
         if (guide.generateTs()) text.append("| Regenerate the TypeScript client after changing a route or a DTO | `./gradlew svelteGenerateTs` |\n");
-        text.append("| Regenerate frontend files after changing `svelte { }` in `build.gradle.kts` | `./gradlew svelteSync` |\n");
+        text.append("| Regenerate frontend files after changing `svelte { }` in `").append(buildFile).append("` | `./gradlew svelteSync` |\n");
         if (guide.flyway()) text.append("| Write the next migration after changing a table | `./gradlew generateMigrations` |\n");
         text.append("| Build the JAR | `./gradlew buildFatJar` |\n");
         if (guide.docker()) text.append("| Build the container image | `docker build -t ").append(guide.name()).append(" .` |\n");
@@ -852,18 +1108,26 @@ public class Setup {
         text.append("Add frontend packages with `").append(guide.manager()).append("` in `frontend/`. Gradle runs the package manager for every other task.\n\n");
 
         text.append("## Where things are\n\n");
-        text.append("- `").append(source).append("/Application.kt`: starts Ktor, installs ktor-svelte and registers the routes.\n");
-        text.append("- `").append(source).append("/Env.kt`: `env()` and `requireEnv()` read the environment, then `.env`.\n");
-        text.append("- `").append(source).append("/Errors.kt`: turns exceptions into JSON problems. Throw `ApiException(status, message)` for an error the user should see.\n");
-        if (guide.auth()) text.append("- `").append(source).append("/Auth.kt`: sessions, register, login and logout. Wrap protected routes in `authenticate(\"session\")`.\n");
-        if (guide.database()) text.append("- `").append(source).append("/Database.kt`: the connection pool and Exposed").append(guide.flyway() ? ", with Flyway migrations in `src/main/resources/db/migration`" : "").append(".\n");
-        if (guide.hexagon() != null) {
-            String contexts = guide.hexagon().contexts().stream().map(context -> "`" + context.name() + "`").collect(Collectors.joining(", "));
-            text.append("- Bounded contexts: ").append(contexts).append(", each in its own folder. See Architecture below.\n");
+        if (guide.hexagon() == null) {
+            text.append("- `").append(source).append("/Application.kt`: starts Ktor, installs ktor-svelte and registers the routes.\n");
+            text.append("- `").append(source).append("/Env.kt`: `env()` and `requireEnv()` read the environment, then `.env`.\n");
+            text.append("- `").append(source).append("/Errors.kt`: turns exceptions into JSON problems. Throw `ApiException(status, message)` for an error the user should see.\n");
+            if (guide.auth()) text.append("- `").append(source).append("/Auth.kt`: sessions, register, login and logout. Wrap protected routes in `authenticate(\"session\")`.\n");
+            if (guide.database()) text.append("- `").append(source).append("/Database.kt`: the connection pool and Exposed").append(guide.flyway() ? ", with Flyway migrations in `src/main/resources/db/migration`" : "").append(".\n");
+        } else {
+            text.append("- `app/`: the only starter. `Application.kt` starts Ktor, installs ktor-svelte and registers each feature's routes. `Wiring.kt` picks an adapter for every port and builds the use cases.\n");
+            text.append("- `kernel/`: `DomainException` and other pure building blocks. It has no dependencies.\n");
+            text.append("- `platform/`: `env()` and `requireEnv()` in `Env.kt`, which read the environment, then the nearest `.env`. `Errors.kt` turns exceptions into JSON problems: `ApiException(status, message)` for an error the user should see, `DomainException` becomes 422.");
+            text.append(guide.database() ? " `Database.kt` has the connection pool and `dbQuery { }`." : "").append("\n");
+            for (Feature feature : guide.hexagon().features()) {
+                text.append("- `features/").append(feature.name()).append("/`: `").append(feature.aggregate()).append("` at `/api/").append(feature.name()).append("`, with its page in `frontend/src/routes/").append(feature.name()).append("`.\n");
+            }
+            if (guide.auth()) text.append("- `features/auth/`: sessions, register, login and logout. Wrap protected routes in `authenticate(\"session\")`.\n");
+            if (guide.flyway()) text.append("- `app/src/main/resources/db/migration`: the Flyway migrations.\n");
         }
         text.append("- `frontend/src/routes`: the pages. `frontend/src/lib`: your own frontend code.\n");
         if (guide.i18n()) text.append("- `frontend/messages/<locale>.json`: the texts. Use `m.key()` in Svelte and `call.messages` in Kotlin.\n");
-        text.append("- `build.gradle.kts`: dependencies and the `svelte { }` block, which configures frontend libraries. `gradle/libs.versions.toml`: every version.\n");
+        text.append("- `").append(buildFile).append("`: dependencies and the `svelte { }` block, which configures frontend libraries. `gradle/libs.versions.toml`: every version.\n");
         text.append("- `.env.example`: every setting the app reads. `.env` holds local secrets and is never committed or printed.\n\n");
 
         text.append("## How the backend and frontend fit together\n\n");
@@ -878,17 +1142,21 @@ public class Setup {
         text.append("- Keep business rules in Kotlin. Svelte components show data and collect input.\n\n");
 
         if (guide.hexagon() != null) {
+            Feature first = guide.hexagon().features().get(0);
             text.append("## Architecture\n\n");
-            text.append("The backend is split into bounded contexts, each a hexagon:\n\n");
-            text.append("- `domain`: aggregates and their rules. No Ktor, no Exposed, no serialization.\n");
-            text.append("- `application`: use cases and the ports they need, such as repository interfaces.\n");
-            text.append("- `adapters`: `web` for Ktor routes and DTOs, `persistence` for repositories.\n");
-            text.append("- The root project only wires adapters into use cases in `Application.kt`.\n\n");
-            text.append(guide.hexagon().layered()
-                ? "Each layer is its own Gradle module, so a wrong import does not compile. "
-                : "Each context is one module with a package per layer, so keep to these rules by hand. ");
-            text.append("Never let a context use another context's adapters or tables. Route modules apply `ktor-routes-conventions`, so their DTOs reach the TypeScript client. ");
-            text.append("To add a context, copy an existing one and register it in `settings.gradle.kts` and the root `build.gradle.kts`.\n\n");
+            text.append("The backend is hexagonal, with one Gradle module per feature. Inside a feature:\n\n");
+            text.append("- `domain`: aggregates and value objects that check their own rules and throw `DomainException`. They may use `kernel` and nothing else: no Ktor, no Exposed, no serialization.\n");
+            text.append("- `application`: one class per use case, named for what it does, such as `Create").append(first.aggregate()).append("`, with a single `suspend operator fun invoke`. ");
+            text.append("Ports are interfaces named as plural nouns, such as `").append(plural(first.aggregate())).append("`. Never call anything a service, store or repository.\n");
+            text.append("- `adapters/web`: Ktor routes and `@Serializable` DTOs. Map domain objects to DTOs here, so the domain never becomes the API.\n");
+            text.append("- `adapters/persistence`: `InMemory...` and ").append(guide.database() ? "`Exposed...` " : "other ").append("implementations of the ports.\n\n");
+            text.append("Rules:\n\n");
+            text.append("- A feature never depends on another feature. Give it a port of its own and let `app/Wiring.kt` plug in an adapter that calls the other feature's use case.\n");
+            text.append("- Only `app` knows which adapter fills which port. Add every new use case to `Wiring.kt`, and every new route function to `Application.kt`.\n");
+            text.append("- Test use cases with the in-memory adapters. `ApplicationTest` runs the whole app with `Wiring.inMemory()`.\n");
+            text.append("- `ArchitectureTest` in `app` checks these rules on every `./gradlew check`. Fix the code, never the test.\n");
+            text.append("- New ids are `kotlin.uuid.Uuid.random()`, never `java.util.UUID`.\n\n");
+            text.append("To add a feature, copy `features/").append(first.name()).append("`, rename the package and the classes, add it to `include(...)` in `settings.gradle.kts` and to the dependencies of `app/build.gradle.kts`, then wire it in `Wiring.kt` and `Application.kt`.\n\n");
         }
 
         if (guide.database()) {
@@ -940,10 +1208,11 @@ public class Setup {
         return text.toString();
     }
 
-    private static void writeDependabot(Path directory, String manager, boolean actions) throws IOException {
+    private static void writeDependabot(Path directory, String manager, boolean actions, boolean railway) throws IOException {
         StringBuilder text = new StringBuilder("version: 2\nupdates:\n");
         text.append(dependabotEntry("gradle", "/", "gradle"));
         text.append(dependabotEntry(manager.equals("bun") ? "bun" : "npm", "/frontend", "frontend"));
+        if (railway) text.append(dependabotEntry("npm", "/", "railway"));
         if (actions) text.append(dependabotEntry("github-actions", "/", "actions"));
         Files.createDirectories(directory.resolve(".github"));
         Files.writeString(directory.resolve(".github/dependabot.yml"), text.toString());
@@ -996,32 +1265,66 @@ public class Setup {
         Files.writeString(directory.resolve(".gitattributes"), "/.githooks/** text eol=lf\n");
     }
 
-    private static void writeBuildLogic(Path directory, boolean routeModules) throws IOException {
+    private static void writeBuildLogic(Path directory, boolean hexagon, String packageName, boolean flatPackages) throws IOException {
         Path logic = directory.resolve("build-logic");
         Files.createDirectories(logic.resolve("src/main/kotlin"));
         Files.writeString(logic.resolve("settings.gradle.kts"), BUILD_LOGIC_SETTINGS);
-        Files.writeString(logic.resolve("build.gradle.kts"), BUILD_LOGIC_BUILD);
-        Files.writeString(logic.resolve("src/main/kotlin/kotlin-conventions.gradle.kts"), KOTLIN_CONVENTIONS);
-        if (routeModules) Files.writeString(logic.resolve("src/main/kotlin/ktor-routes-conventions.gradle.kts"), KTOR_ROUTES_CONVENTIONS);
+        String build = hexagon && flatPackages
+            ? BUILD_LOGIC_BUILD.replace("    implementation(libs.ktlint.gradle.plugin)\n", "    implementation(libs.ktlint.gradle.plugin)\n    implementation(libs.idea.ext.gradle.plugin)\n")
+            : BUILD_LOGIC_BUILD;
+        Files.writeString(logic.resolve("build.gradle.kts"), build);
+        Files.writeString(logic.resolve("src/main/kotlin/kotlin-conventions.gradle.kts"), hexagon ? hexagonConventions(packageName, flatPackages) : KOTLIN_CONVENTIONS);
+        if (hexagon) Files.writeString(logic.resolve("src/main/kotlin/ktor-routes-conventions.gradle.kts"), KTOR_ROUTES_CONVENTIONS);
     }
 
-    private static void writeMigration(Path directory, boolean auth, Hexagon hexagon, boolean exposedTime) throws IOException {
-        Path migrations = directory.resolve("src/main/resources/db/migration");
+    private static String hexagonConventions(String packageName, boolean flatPackages) {
+        StringBuilder text = new StringBuilder();
+        if (flatPackages) text.append("import org.jetbrains.gradle.ext.packagePrefix\nimport org.jetbrains.gradle.ext.settings\n\n");
+        text.append("plugins {\n");
+        text.append("    id(\"org.jetbrains.kotlin.jvm\")\n");
+        text.append("    id(\"org.jetbrains.kotlin.plugin.serialization\")\n");
+        text.append("    id(\"org.jlleitschuh.gradle.ktlint\")\n");
+        if (flatPackages) text.append("    idea\n    id(\"org.jetbrains.gradle.plugin.idea-ext\")\n");
+        text.append("}\n\n");
+        text.append("val libs = extensions.getByType<VersionCatalogsExtension>().named(\"libs\")\n\n");
+        text.append("kotlin {\n    compilerOptions {\n        optIn.add(\"kotlin.uuid.ExperimentalUuidApi\")\n    }\n}\n\n");
+        text.append("dependencies {\n");
+        text.append("    \"testImplementation\"(platform(libs.findLibrary(\"junit-bom\").get()))\n");
+        text.append("    \"testImplementation\"(libs.findLibrary(\"kotlin-test-junit5\").get())\n");
+        text.append("    \"testRuntimeOnly\"(libs.findLibrary(\"junit-platform-launcher\").get())\n");
+        text.append("}\n\n");
+        text.append("tasks.withType<Test>().configureEach {\n    useJUnitPlatform()\n}\n\n");
+        text.append("ktlint {\n    filter {\n        exclude { it.file.invariantSeparatorsPath.contains(\"/build/\") }\n    }\n}\n");
+        if (flatPackages) {
+            text.append("\nval basePackage = \"").append(packageName).append("\"\n");
+            text.append("val modulePackage = if (path == \":app\") basePackage else \"$basePackage.${project.name}\"\n\n");
+            text.append("idea {\n    module {\n        settings {\n");
+            text.append("            packagePrefix[\"src/main/kotlin\"] = modulePackage\n");
+            text.append("            packagePrefix[\"src/test/kotlin\"] = modulePackage\n");
+            text.append("        }\n    }\n}\n");
+        }
+        return text.toString();
+    }
+
+    private static void writeMigration(Path module, boolean auth, Hexagon hexagon, boolean exposedTime) throws IOException {
+        Path migrations = module.resolve("src/main/resources/db/migration");
         Files.createDirectories(migrations);
-        StringBuilder tables = new StringBuilder(exposedTime
-            ? "CREATE TABLE visits (\n    id SERIAL PRIMARY KEY,\n    at TIMESTAMP NOT NULL\n);\n"
-            : "CREATE TABLE visits (\n    id SERIAL PRIMARY KEY\n);\n");
-        if (auth) tables.append("\nCREATE TABLE users (\n    username VARCHAR(64) PRIMARY KEY,\n    password_hash VARCHAR(255) NOT NULL\n);\n");
-        if (hexagon != null) {
-            for (BoundedContext context : hexagon.contexts()) {
-                tables.append("\nCREATE TABLE ").append(tableName(context)).append(" (\n    id VARCHAR(36) PRIMARY KEY,\n    name VARCHAR(200) NOT NULL\n);\n");
+        List<String> tables = new ArrayList<>();
+        if (hexagon == null) {
+            tables.add(exposedTime
+                ? "CREATE TABLE visits (\n    id SERIAL PRIMARY KEY,\n    at TIMESTAMP NOT NULL\n);\n"
+                : "CREATE TABLE visits (\n    id SERIAL PRIMARY KEY\n);\n");
+        } else {
+            for (Feature feature : hexagon.features()) {
+                tables.add("CREATE TABLE " + tableName(feature) + " (\n    id VARCHAR(36) PRIMARY KEY,\n    name VARCHAR(200) NOT NULL\n);\n");
             }
         }
-        Files.writeString(migrations.resolve("V1__create_tables.sql"), tables.toString());
+        if (auth) tables.add("CREATE TABLE users (\n    username VARCHAR(64) PRIMARY KEY,\n    password_hash VARCHAR(255) NOT NULL\n);\n");
+        Files.writeString(migrations.resolve("V1__create_tables.sql"), String.join("\n", tables));
     }
 
-    private static String databaseSource(String packageName, boolean auth, boolean flyway, Hexagon hexagon, boolean exposedTime) {
-        String source = databaseSource(packageName, auth, flyway, hexagon);
+    private static String databaseSource(boolean auth, boolean flyway, boolean exposedTime) {
+        String source = databaseSource(auth, flyway);
         if (!exposedTime) return source;
         return mergeImports(
             source
@@ -1033,20 +1336,8 @@ public class Setup {
             List.of("org.jetbrains.exposed.v1.datetime.timestamp", "kotlin.time.Clock", "kotlin.time.Instant"));
     }
 
-    private static String databaseSource(String packageName, boolean auth, boolean flyway, Hexagon hexagon) {
-        if (!flyway) {
-            List<String> tables = new ArrayList<>(List.of("Visits"));
-            if (auth) tables.add("Users");
-            List<String> imports = new ArrayList<>();
-            if (hexagon != null) {
-                for (BoundedContext context : hexagon.contexts()) {
-                    tables.add(context.aggregate() + "Table");
-                    imports.add(packageName + "." + context.name() + ".adapters.persistence." + context.aggregate() + "Table");
-                }
-            }
-            String source = DATABASE_KT.replace("__TABLES__", String.join(", ", tables));
-            return imports.isEmpty() ? source : mergeImports(source, imports);
-        }
+    private static String databaseSource(boolean auth, boolean flyway) {
+        if (!flyway) return DATABASE_KT.replace("__TABLES__", auth ? "Visits, Users" : "Visits");
         return DATABASE_KT
             .replace("import org.jetbrains.exposed.v1.jdbc.SchemaUtils\n", "")
             .replace("import org.jetbrains.exposed.v1.core.Table\n", "import org.flywaydb.core.Flyway\nimport org.jetbrains.exposed.v1.core.Table\n")
@@ -1068,6 +1359,10 @@ public class Setup {
         }
         if (flyway) text.append("flyway = \"").append(versions.flyway).append("\"\n");
         if (flatPackages) text.append("ideaExt = \"").append(versions.ideaExt).append("\"\n");
+        if (hexagon != null) {
+            text.append("junit = \"").append(versions.junit).append("\"\n");
+            text.append("konsist = \"").append(KONSIST_VERSION).append("\"\n");
+        }
         text.append("\n[libraries]\n");
         if (conventions) {
             text.append("kotlin-gradle-plugin = { module = \"org.jetbrains.kotlin:kotlin-gradle-plugin\", version.ref = \"kotlin\" }\n");
@@ -1079,6 +1374,12 @@ public class Setup {
             text.append("ktor-server-core = { module = \"io.ktor:ktor-server-core\", version.ref = \"ktor\" }\n");
             text.append("ktor-server-routing-openapi = { module = \"io.ktor:ktor-server-routing-openapi\", version.ref = \"ktor\" }\n");
             text.append("ktor-svelte-server = { module = \"io.github.nijasc:ktor-svelte-server\", version.ref = \"ktor-svelte\" }\n");
+            text.append("ktor-server-test-host = { module = \"io.ktor:ktor-server-test-host\", version.ref = \"ktor\" }\n");
+            text.append("kotlin-test-junit5 = { module = \"org.jetbrains.kotlin:kotlin-test-junit5\", version.ref = \"kotlin\" }\n");
+            text.append("junit-bom = { module = \"org.junit:junit-bom\", version.ref = \"junit\" }\n");
+            text.append("junit-platform-launcher = { module = \"org.junit.platform:junit-platform-launcher\" }\n");
+            text.append("konsist = { module = \"com.lemonappdev:konsist\", version.ref = \"konsist\" }\n");
+            if (flatPackages) text.append("idea-ext-gradle-plugin = { module = \"org.jetbrains.gradle.plugin.idea-ext:org.jetbrains.gradle.plugin.idea-ext.gradle.plugin\", version.ref = \"ideaExt\" }\n");
         }
         text.append("ktor-server-netty = { module = \"io.ktor:ktor-server-netty\", version.ref = \"ktor\" }\n");
         text.append("ktor-server-status-pages = { module = \"io.ktor:ktor-server-status-pages\", version.ref = \"ktor\" }\n");
@@ -1103,7 +1404,7 @@ public class Setup {
             text.append("kotlin-serialization = { id = \"org.jetbrains.kotlin.plugin.serialization\", version.ref = \"kotlin\" }\n");
             text.append("ktlint = { id = \"org.jlleitschuh.gradle.ktlint\", version.ref = \"ktlint\" }\n");
         }
-        if (flatPackages) text.append("idea-ext = { id = \"org.jetbrains.gradle.plugin.idea-ext\", version.ref = \"ideaExt\" }\n");
+        if (flatPackages && hexagon == null) text.append("idea-ext = { id = \"org.jetbrains.gradle.plugin.idea-ext\", version.ref = \"ideaExt\" }\n");
         text.append("ktor = { id = \"io.ktor.plugin\", version.ref = \"ktor\" }\n");
         text.append("ktor-svelte = { id = \"io.github.nijasc.ktor-svelte\", version.ref = \"ktor-svelte\" }\n");
         return text.toString();
@@ -1139,20 +1440,22 @@ public class Setup {
     private static String projectReadme(
         String name, boolean auth, boolean database, boolean flyway, boolean flatPackages, boolean conventions, boolean docker,
         Hexagon hexagon, boolean releasePlease, boolean commitCheck, boolean dependabot, Railway railway, boolean exposedTime) {
+        boolean modules = hexagon != null;
+        String jar = (modules ? "app/" : "") + "build/libs/" + name + "-all.jar";
         StringBuilder text = new StringBuilder("# ").append(name).append("\n\n");
         text.append("A Ktor app with a SvelteKit frontend, served from one JAR on one port by [ktor-svelte](https://github.com/nijasc/ktor-svelte).\n\n");
         text.append("## Develop\n\n```bash\n");
         if (database) text.append("docker compose up -d\n");
         text.append("./gradlew svelteDevAll\n```\n\n");
-        text.append("Then open http://localhost:8080. In IntelliJ, run the `Dev` configuration. On Windows, use `gradlew.bat`.\n\n");
+        text.append("Then open http://localhost:8080. In IntelliJ, run the `").append(modules ? "app: Dev" : "Dev").append("` configuration. On Windows, use `gradlew.bat`.\n\n");
         text.append("## Check\n\n```bash\n./gradlew check svelteCheck\n./gradlew svelteRun --script=lint\n```\n\n");
         text.append("Format with `./gradlew ktlintFormat` and `./gradlew svelteRun --script=format`.\n\n");
-        text.append("## Build\n\n```bash\n./gradlew buildFatJar\njava -jar build/libs/").append(name).append("-all.jar\n```\n\n");
+        text.append("## Build\n\n```bash\n./gradlew buildFatJar\njava -jar ").append(jar).append("\n```\n\n");
         if (docker) {
             text.append("## Docker\n\n```bash\ndocker build -t ").append(name).append(" .\ndocker run -p 8080:8080 --env-file .env ").append(name).append("\n```\n\n");
             if (database) text.append("Inside a container, `localhost` is the container itself, so point `DATABASE_URL` at your database host.\n\n");
         }
-        text.append("## Configuration\n\nThe app reads the environment first, then a `.env` file in the working directory. `.env.example` lists every setting, and `.env` is not committed.\n\n");
+        text.append("## Configuration\n\nThe app reads the environment first, then the nearest `.env` file, starting in the working directory. `.env.example` lists every setting, and `.env` is not committed.\n\n");
         text.append("| Setting | Purpose |\n|---|---|\n| `PORT` | HTTP port, 8080 by default |\n");
         if (auth) {
             text.append("| `SESSION_SECRET` | Signs session cookies, at least 32 characters. Without it, a new one is made at each start and everyone is signed out |\n");
@@ -1163,69 +1466,50 @@ public class Setup {
             text.append("| `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD` | Used by `compose.yaml` and by the app |\n");
         }
         text.append("\n");
+        if (modules) appendArchitecture(text, hexagon, auth, database, flatPackages);
         if (auth) {
-            text.append("## Sign in\n\n`Auth.kt` has the register, login, logout and current user routes, with passwords hashed by PBKDF2. Wrap your own routes in `authenticate(\"session\")`. ");
-            text.append(database ? "Users are stored in Postgres. " : "Users are kept in memory, so they are gone after a restart. Replace `UserStore` before going live. ");
+            text.append("## Sign in\n\n");
+            if (modules) {
+                text.append("The `auth` feature in `features/auth` signs users in with cookie sessions. `RegisterUser` and `SignIn` are its use cases, `Users` and `PasswordHasher` its ports, and `Pbkdf2PasswordHasher` hashes passwords with PBKDF2. ");
+                text.append("`adapters/web/AuthRoutes.kt` has the register, login, logout and current user routes. Wrap your own routes in `authenticate(\"session\")`. ");
+                text.append(database ? "Users are stored in Postgres by `ExposedUsers`. " : "`InMemoryUsers` keeps users in memory, so they are gone after a restart. Add a database adapter for `Users` before going live. ");
+            } else {
+                text.append("`Auth.kt` has the register, login, logout and current user routes, with passwords hashed by PBKDF2. Wrap your own routes in `authenticate(\"session\")`. ");
+                text.append(database ? "Users are stored in Postgres. " : "Users are kept in memory, so they are gone after a restart. Replace `UserStore` before going live. ");
+            }
             text.append("Registration is open and login has no rate limit, so restrict both before going live. The pages in `frontend/src/routes/login` and `frontend/src/routes/account` use `frontend/src/lib/auth.ts`.\n\n");
         }
         if (database) {
+            String migrations = (modules ? "app/" : "") + "src/main/resources/db/migration";
+            String databaseFile = modules ? "`platform`'s `Database.kt`" : "`Database.kt`";
             text.append("## Database\n\n`docker compose up -d` starts Postgres on this machine, using the settings in `.env`. ");
             text.append(flyway
-                ? "`Database.kt` connects when the app starts and Flyway runs any new migration in `src/main/resources/db/migration`. Add a new file for each change and never edit one that has already run: after changing a table, `./gradlew generateMigrations` writes the next one for you. "
-                : "`Database.kt` connects when the app starts and creates missing tables, but it does not change existing ones. ");
-            text.append("`POST /api/visits` shows the pattern with a small example table, so replace it with your own.\n\n");
+                ? databaseFile + " connects when the app starts and Flyway runs any new migration in `" + migrations + "`. Add a new file for each change and never edit one that has already run: after changing a table, `./gradlew generateMigrations` writes the next one for you. "
+                : databaseFile + " connects when the app starts and creates missing tables, but it does not change existing ones. ");
+            text.append(modules
+                ? "Each feature keeps its table next to its `Exposed` adapter, and `dbQuery { }` runs a block in a transaction off the request thread.\n\n"
+                : "`POST /api/visits` shows the pattern with a small example table, so replace it with your own.\n\n");
             if (exposedTime) {
-                text.append("Exposed's date and time module is included: `timestamp`, `date` and `datetime` columns from `org.jetbrains.exposed.v1.datetime` read and write `kotlin.time.Instant` and kotlinx-datetime values, as the `at` column of the example table shows.\n\n");
+                text.append("Exposed's date and time module is included: `timestamp`, `date` and `datetime` columns from `org.jetbrains.exposed.v1.datetime` read and write `kotlin.time.Instant` and kotlinx-datetime values");
+                text.append(modules ? ".\n\n" : ", as the `at` column of the example table shows.\n\n");
             }
         }
-        if (flatPackages || conventions) {
+        if (!modules && (flatPackages || conventions)) {
             text.append("## Project layout\n\n");
             if (flatPackages) text.append("Kotlin files sit directly in `src/main/kotlin`, without package folders. The `idea-ext` plugin in `build.gradle.kts` sets a package prefix, so IntelliJ creates new files in the right package. Reload the Gradle project if IntelliJ does not pick it up.\n\n");
             if (conventions) text.append("`build-logic` holds the `kotlin-conventions` plugin with the Kotlin and ktlint setup. To add a module, add it to `settings.gradle.kts` and apply `id(\"kotlin-conventions\")` in its build file.\n\n");
         }
-        if (hexagon != null) {
-            text.append("## Architecture\n\n");
-            text.append("The backend is split into bounded contexts, each built as a hexagon. The root project only starts the app and wires the contexts together in `Application.kt`.\n\n");
-            text.append("| Context | Aggregate | API |\n|---|---|---|\n");
-            for (BoundedContext context : hexagon.contexts()) {
-                text.append("| `").append(context.name()).append("` | `").append(context.aggregate()).append("` | `/api/").append(context.name()).append("` |\n");
-            }
-            text.append("\n");
-            if (hexagon.layered()) {
-                text.append("Each context has three modules, and Gradle only lets each one see the layer below it:\n\n");
-                text.append("- `<context>/domain`: the aggregate and its rules. No framework code.\n");
-                text.append("- `<context>/application`: use cases, and the ports they need, such as the repository interface.\n");
-                text.append("- `<context>/adapters`: the HTTP routes in `web` and the repository in `persistence`, which plug Ktor").append(database ? " and Exposed" : "").append(" into the ports.\n\n");
-                text.append("To add a context, add `boundedContext(\"name\")` to `settings.gradle.kts`, create the three folders with a `build.gradle.kts` like the existing ones, and depend on its adapters in the root `build.gradle.kts`.\n\n");
-            } else {
-                text.append("Each context is one module with a package per layer: `domain` for the aggregate and its rules, `application` for use cases and ports, and `adapters` for the HTTP routes and the repository. Keep the domain free of framework code, so it can move into its own module later.\n\n");
-                text.append("To add a context, add it to `include(...)` in `settings.gradle.kts`, give it a `build.gradle.kts` like the existing ones, and depend on it in the root `build.gradle.kts`.\n\n");
-            }
-            if (hexagon.kernel()) text.append("`shared-kernel` holds code every context may use, such as `DomainException`, which the app answers with 422. Keep it small: everything in it couples the contexts.\n\n");
-            text.append("Modules depend on each other through type-safe accessors such as `projects.").append(accessor(hexagon.layered() ? hexagon.contexts().get(0).name() + "-domain" : hexagon.contexts().get(0).name())).append("`, and on libraries through `gradle/libs.versions.toml`.\n\n");
-        }
         if (releasePlease) {
             text.append("## Releases\n\n");
-            text.append("[release-please](https://github.com/googleapis/release-please) reads the commit messages on `main` and keeps a release pull request open. Merging it raises the version in `version.txt`, which `build.gradle.kts` uses, writes `CHANGELOG.md` and creates the GitHub release. ");
+            text.append("[release-please](https://github.com/googleapis/release-please) reads the commit messages on `main` and keeps a release pull request open. Merging it raises the version in `version.txt`, which `").append(modules ? "app/build.gradle.kts" : "build.gradle.kts").append("` uses, writes `CHANGELOG.md` and creates the GitHub release. ");
             text.append("`feat` raises the minor version, `fix` the patch version, and a `!` after the type marks a breaking change. ");
             text.append("In the repository settings, under Actions, allow GitHub Actions to create pull requests. Never edit `version.txt` or `.release-please-manifest.json` by hand.\n\n");
         }
-        if (railway != null) {
-            text.append("## Deploy to Railway\n\n");
-            text.append("`.railway/railway.ts` describes the Railway project as code: the `").append(name).append("` service, built from the `Dockerfile`, with its health check");
-            text.append(database ? ", and a Postgres database whose `DATABASE_URL` the app reads" : "").append(". ");
-            text.append("`.github/workflows/deploy.yml` deploys on ").append(railway.trigger()).append(", and `.github/workflows/railway-config.yml` plans changes to `.railway/` on pull requests and applies them when they merge.\n\n");
-            text.append("Set it up once:\n\n");
-            text.append("1. Install the [Railway CLI](https://docs.railway.com/cli), sign in with `railway login`, and create a project with `railway init`.\n");
-            text.append("2. Apply the configuration: `npm install --prefix .railway`, then `railway config apply`.\n");
-            if (auth) text.append("3. Give the app a session secret: `railway variables --service ").append(name).append(" --set SESSION_SECRET=$(openssl rand -hex 32)`.\n");
-            text.append(auth ? "4. " : "3. ").append("Create a project token for the production environment in the project settings, and save it as the `RAILWAY_TOKEN` secret of this GitHub repository.\n");
-            text.append(auth ? "5. " : "4. ").append("Give the service a public address with `railway domain`.\n\n");
-            text.append("After that, change the infrastructure only in `.railway/railway.ts`. Run the deploy workflow by hand from the Actions tab to deploy without waiting.\n\n");
-        }
+        if (railway != null) appendRailwayGuide(text, name, auth, database, railway);
         if (dependabot) {
             text.append("## Dependency updates\n\n");
             text.append("Dependabot opens one pull request a week for the Gradle dependencies, one for the frontend packages");
+            text.append(railway != null ? ", one for the Railway SDK in `package.json`" : "");
             text.append(" and, with GitHub Actions, one for the Actions. ");
             text.append("When an update changes a frontend library that ktor-svelte configures, such as Lucide or DaisyUI, the build asks you to run `./gradlew svelteSync`. ");
             text.append("Check out the pull request, run it, and commit the generated files.\n\n");
@@ -1238,9 +1522,94 @@ public class Setup {
         return text.toString();
     }
 
-    private static void writeDocker(Path directory, String manager) throws IOException {
+    private static void appendArchitecture(StringBuilder text, Hexagon hexagon, boolean auth, boolean database, boolean flatPackages) {
+        Feature first = hexagon.features().get(0);
+        String port = plural(first.aggregate());
+        text.append("## Architecture\n\n");
+        text.append("The backend is hexagonal: every feature keeps its rules in the middle and talks to Ktor").append(database ? " and the database" : "").append(" only through ports and adapters.\n\n");
+        text.append("```text\n");
+        text.append("app/                  the only starter: main(), Wiring.kt and the Ktor setup\n");
+        text.append("kernel/               DomainException and other pure building blocks, no dependencies\n");
+        text.append("platform/             settings, errors").append(database ? ", the database" : "").append(" and other technical plumbing\n");
+        text.append("features/\n");
+        for (Feature feature : hexagon.features()) {
+            text.append("  ").append(feature.name()).append("/\n");
+            text.append("    domain/            ").append(feature.aggregate()).append(" and its rules\n");
+            text.append("    application/       the ").append(plural(feature.aggregate())).append(" port and the use cases Create").append(feature.aggregate()).append(" and List").append(plural(feature.aggregate())).append("\n");
+            text.append("    adapters/web/      routes and DTOs\n");
+            text.append("    adapters/persistence/  InMemory").append(plural(feature.aggregate())).append(database ? " and Exposed" + plural(feature.aggregate()) : "").append("\n");
+        }
+        if (auth) text.append("  auth/                RegisterUser, SignIn, the Users and PasswordHasher ports, sessions\n");
+        text.append("frontend/             the SvelteKit app, with a page per feature\n");
+        text.append("```\n\n");
+        text.append("| Layer | Holds | May use |\n|---|---|---|\n");
+        text.append("| `domain` | Aggregates, value objects and their rules | `kernel` |\n");
+        text.append("| `application` | Use cases, one class each with `operator fun invoke`, and the ports they need | `domain`, `kernel` |\n");
+        text.append("| `adapters` | Routes, DTOs, database code and clients that plug Ktor").append(database ? " and Exposed" : "").append(" into the ports | everything in its own feature, `platform` |\n");
+        text.append("| `app` | `Wiring.kt`, which picks an adapter for every port and builds the use cases | every module |\n\n");
+        text.append("A request to `POST /api/").append(first.name()).append("` reaches `").append(decapitalize(first.name())).append("Routes` in `adapters/web`, which calls the `Create").append(first.aggregate()).append("` use case. ");
+        text.append("The use case builds a `").append(first.aggregate()).append("`, which checks its own rules and throws `DomainException` when one is broken, and saves it through the `").append(port).append("` port. ");
+        text.append("`platform` answers a `DomainException` with 422, so the domain never knows about HTTP.\n\n");
+        text.append("Features never depend on each other. When one needs something from another, give it a port of its own and let `Wiring.kt` plug in an adapter that calls the other feature's use case. ");
+        text.append("`app/src/test/kotlin/.../ArchitectureTest.kt` checks these rules with [Konsist](https://docs.konsist.lemonappdev.com) on every `./gradlew check`.\n\n");
+        text.append("### Add a feature\n\n");
+        text.append("1. Copy `features/").append(first.name()).append("` to `features/<name>` and rename the package and the classes.\n");
+        text.append("2. Add `\":features:<name>\"` to `include(...)` in `settings.gradle.kts`.\n");
+        text.append("3. Add `implementation(projects.features.<name>)` to `app/build.gradle.kts`.\n");
+        text.append("4. Build its use cases in `Wiring.kt` and add its routes in `Application.kt`.\n\n");
+        text.append("Use cases are tested against the in-memory adapters, as `Create").append(first.aggregate()).append("Test` shows, and `ApplicationTest` drives the whole app through `Wiring.inMemory()`. ");
+        text.append("Modules depend on each other through type-safe accessors such as `projects.platform`, and on libraries through `gradle/libs.versions.toml`.\n\n");
+        if (flatPackages) {
+            text.append("Kotlin files sit directly in each module's `src/main/kotlin`, without package folders. The `kotlin-conventions` plugin in `build-logic` sets the package prefix of each module with the `idea-ext` plugin, so IntelliJ creates new files in the right package. Reload the Gradle project if IntelliJ does not pick it up.\n\n");
+        }
+    }
+
+    private static void appendRailwayGuide(StringBuilder text, String name, boolean auth, boolean database, Railway railway) {
+        text.append("## Deploy to Railway\n\n");
+        text.append("The app runs on [Railway](https://railway.com), and its infrastructure is code.\n\n");
+        text.append("| File | What it does |\n|---|---|\n");
+        text.append("| `.railway/railway.ts` | The Railway project: the `").append(name).append("` service built from the `Dockerfile`, with the health check `/_ktor-svelte/health`");
+        text.append(database ? ", and the `postgres` database whose `DATABASE_URL` the app reads" : "").append(" |\n");
+        text.append("| `package.json` | Pins `railway`, the SDK that `railway.ts` imports. Railway's CLI and its GitHub Action read it from the project root |\n");
+        text.append("| `.github/workflows/deploy.yml` | Builds and deploys with `railway up` on ").append(railway.trigger()).append(", or by hand from the Actions tab |\n");
+        text.append("| `.github/workflows/railway-config.yml` | Comments a plan on every pull request that changes `.railway/` or `package.json`, and applies exactly that plan when it merges |\n\n");
+        text.append("### Set it up once\n\n");
+        text.append("You need Node 22 or newer and the [Railway CLI](https://docs.railway.com/cli) 5.42 or newer.\n\n");
+        text.append("```bash\n");
+        text.append("npm install --global @railway/cli\n");
+        text.append("railway login\n");
+        text.append("railway init --name ").append(name).append("\n");
+        text.append("npm install\n");
+        text.append("railway config plan\n");
+        text.append("railway config apply\n");
+        if (auth) text.append("railway variables --service ").append(name).append(" --set \"SESSION_SECRET=$(openssl rand -hex 32)\"\n");
+        text.append("railway up --service ").append(name).append("\n");
+        text.append("railway domain --service ").append(name).append("\n");
+        text.append("```\n\n");
+        text.append("1. `railway init` creates an empty project and links this folder to it.\n");
+        text.append("2. `npm install` installs the Railway SDK from `package.json`. `railway config` needs it to read `railway.ts`.\n");
+        text.append("3. `railway config plan` shows what will be created, and `railway config apply` creates it: the service").append(database ? " and the database" : "").append(".\n");
+        if (auth) text.append("4. The session secret is set once by hand. `preserve()` in `railway.ts` keeps it from then on, so no secret is ever written to a file.\n");
+        text.append(auth ? "5. " : "4. ").append("`railway up` builds the `Dockerfile` and deploys the first version, and `railway domain` gives it a public `*.up.railway.app` address.\n");
+        text.append(auth ? "6. " : "5. ").append("For GitHub Actions, create a project token for the `production` environment under Project Settings, Tokens, and save it as the `RAILWAY_TOKEN` repository secret under Settings, Secrets and variables, Actions. A project token only reaches this project. Do not use an account token there.\n\n");
+        text.append("### Every day\n\n");
+        text.append("- Merge to deploy: `deploy.yml` runs on ").append(railway.trigger()).append(".\n");
+        text.append("- Change services, the database, replicas, domains or variables in `.railway/railway.ts`, in a pull request. The plan comment shows what changes, and merging applies it. Never change them in the Railway dashboard, because the next apply would undo it.\n");
+        text.append("- Set secrets with `railway variables --set` and refer to them with `preserve()` in `railway.ts`.\n");
+        text.append("- Follow the app with `railway logs --service ").append(name).append("`.\n\n");
+        text.append("### When something goes wrong\n\n");
+        text.append("| Symptom | Cause |\n|---|---|\n");
+        text.append("| The deploy waits and then fails its health check | The app did not answer on `/_ktor-svelte/health`. It listens on the `PORT` that Railway sets, so check `railway logs` for a crash at start").append(database ? ", such as a database it cannot reach" : "").append(" |\n");
+        text.append("| `railway config` cannot find the configuration | Run it from the project root, after `npm install` |\n");
+        text.append("| The plan comment is missing | The pull request came from a fork, or `RAILWAY_TOKEN` is not set |\n");
+        text.append("| `deploy.yml` fails with an authorization error | `RAILWAY_TOKEN` is an account token, or belongs to another project or environment |\n");
+        if (database) text.append("| The app cannot connect to Postgres | `DATABASE_URL` must come from `db.env.DATABASE_URL` in `railway.ts`. `Database.kt` reads Railway's `postgresql://` URL as it is |\n");
+        text.append("\n");
+    }
+
+    private static void writeDocker(Path directory, String manager, boolean modules) throws IOException {
         String install = manager.equals("npm") ? "" : "RUN npm install -g " + manager + "\n";
-        Files.writeString(directory.resolve("Dockerfile"), DOCKERFILE.replace("__INSTALL_MANAGER__\n", install));
+        Files.writeString(directory.resolve("Dockerfile"), DOCKERFILE.replace("__INSTALL_MANAGER__\n", install).replace("__JARS__", modules ? "app/build/libs" : "build/libs"));
         Files.writeString(directory.resolve(".dockerignore"), DOCKERIGNORE);
     }
 
@@ -1269,6 +1638,27 @@ public class Setup {
         String scripts = "\"scripts\": {\n" + indent + "\"lint\": \"prettier --check . && eslint .\",\n" + indent + "\"format\": \"prettier --write .\",\n";
         String dependencies = "\"devDependencies\": {\n" + LINT_PACKAGES.stream().map(entry -> indent + "\"" + entry + "\",\n").collect(Collectors.joining());
         Files.writeString(manifest, json.replace("\"scripts\": {\n", scripts).replace("\"devDependencies\": {\n", dependencies));
+    }
+
+    private static void writeFeaturePages(Path directory, Hexagon hexagon, boolean daisy, boolean tailwind, boolean generateTs) throws IOException {
+        for (Feature feature : hexagon.features()) {
+            Path page = directory.resolve("frontend/src/routes").resolve(feature.name()).resolve("+page.svelte");
+            Files.createDirectories(page.getParent());
+            String title = Character.toUpperCase(feature.name().charAt(0)) + feature.name().substring(1);
+            String script = generateTs
+                ? FEATURE_PAGE_TYPED.replace("__FEATURE__", feature.name())
+                : FEATURE_PAGE_FETCH.replace("__FEATURE__", feature.name());
+            Files.writeString(page, script + FEATURE_PAGE_MARKUP
+                .replace("__TITLE__", title)
+                .replace("__AGGREGATE__", feature.aggregate())
+                .replace("__MAIN__", tailwind ? " class=\"mx-auto flex max-w-2xl flex-col gap-4 p-8\"" : "")
+                .replace("__HEADING__", tailwind ? " class=\"text-2xl font-bold\"" : "")
+                .replace("__FORM__", tailwind ? " class=\"flex gap-2\"" : "")
+                .replace("__INPUT__", daisy ? " class=\"input w-full\"" : "")
+                .replace("__BUTTON__", daisy ? " class=\"btn btn-primary\"" : "")
+                .replace("__LIST__", daisy ? " class=\"list bg-base-100 rounded-box\"" : tailwind ? " class=\"flex flex-col gap-1\"" : "")
+                .replace("__ITEM__", daisy ? " class=\"list-row\"" : ""));
+        }
     }
 
     private static void writeAuthPages(Path directory, boolean daisy, boolean tailwind, boolean i18n) throws IOException {
@@ -1308,34 +1698,21 @@ public class Setup {
         boolean i18n,
         List<String> locales,
         String strategy,
-        Hexagon hexagon,
-        boolean releasePlease
+        boolean releasePlease,
+        boolean agents
     ) {
-        StringBuilder libraries = new StringBuilder();
-        if (tailwind && !daisy) libraries.append("        tailwind {\n            typography()\n        }\n");
-        if (daisy) {
-            libraries.append("        tailwind {\n            typography()\n        }\n");
-            libraries.append("        daisyUi {\n            themes(DaisyTheme.ShadcnLight, DaisyTheme.ShadcnDark)\n");
-            libraries.append("            defaultTheme(DaisyTheme.ShadcnLight)\n            prefersDark(DaisyTheme.ShadcnDark)\n        }\n");
-        }
-        if (lucide) libraries.append("        lucide()\n");
-        if (i18n) {
-            String quoted = locales.stream().map(locale -> "\"" + locale + "\"").collect(Collectors.joining(", "));
-            libraries.append("        i18n {\n            locales(").append(quoted).append(")\n");
-            libraries.append("            defaultLocale = \"").append(locales.get(0)).append("\"\n");
-            libraries.append("            strategy = LocaleStrategy.").append(strategy).append("\n        }\n");
-        }
+        String libraries = svelteLibraries(tailwind, daisy, lucide, i18n, locales, strategy);
         StringBuilder imports = new StringBuilder();
         if (daisy) imports.append("import io.github.nijasc.ktor.svelte.gradle.DaisyTheme\n");
         if (i18n) imports.append("import io.github.nijasc.ktor.svelte.gradle.LocaleStrategy\n");
         if (flatPackages) imports.append("import org.jetbrains.gradle.ext.packagePrefix\nimport org.jetbrains.gradle.ext.settings\n");
         if (imports.length() > 0) imports.append("\n");
         StringBuilder svelte = new StringBuilder();
-        if (libraries.length() > 0) svelte.append("    libraries {\n").append(libraries).append("    }\n");
+        if (!agents) svelte.append("    agentsGuide = false\n");
+        if (!libraries.isEmpty()) svelte.append("    libraries {\n").append(libraries).append("    }\n");
         if (flyway) svelte.append("    utils {\n        flyway()\n    }\n");
         String librariesBlock = svelte.length() == 0 ? "" : "svelte {\n" + svelte + "}\n\n";
         StringBuilder dependencies = new StringBuilder();
-        if (hexagon != null) rootModules(hexagon).forEach(module -> dependencies.append("    ").append(module).append("\n"));
         dependencies.append("    implementation(libs.ktor.server.netty)\n    implementation(libs.ktor.server.status.pages)\n");
         if (auth) dependencies.append("    implementation(libs.ktor.server.auth)\n    implementation(libs.ktor.server.sessions)\n");
         if (database) dependencies.append("    implementation(libs.exposed.jdbc)\n    implementation(libs.hikari)\n    implementation(libs.postgresql)\n");
@@ -1366,7 +1743,25 @@ public class Setup {
             + "}\n";
     }
 
-    private static String application(String packageName, boolean generateTs, boolean auth, boolean database, Hexagon hexagon, boolean healthEndpoint) {
+    private static String svelteLibraries(boolean tailwind, boolean daisy, boolean lucide, boolean i18n, List<String> locales, String strategy) {
+        StringBuilder libraries = new StringBuilder();
+        if (tailwind && !daisy) libraries.append("        tailwind {\n            typography()\n        }\n");
+        if (daisy) {
+            libraries.append("        tailwind {\n            typography()\n        }\n");
+            libraries.append("        daisyUi {\n            themes(DaisyTheme.ShadcnLight, DaisyTheme.ShadcnDark)\n");
+            libraries.append("            defaultTheme(DaisyTheme.ShadcnLight)\n            prefersDark(DaisyTheme.ShadcnDark)\n        }\n");
+        }
+        if (lucide) libraries.append("        lucide()\n");
+        if (i18n) {
+            String quoted = locales.stream().map(locale -> "\"" + locale + "\"").collect(Collectors.joining(", "));
+            libraries.append("        i18n {\n            locales(").append(quoted).append(")\n");
+            libraries.append("            defaultLocale = \"").append(locales.get(0)).append("\"\n");
+            libraries.append("            strategy = LocaleStrategy.").append(strategy).append("\n        }\n");
+        }
+        return libraries.toString();
+    }
+
+    private static String application(String packageName, boolean generateTs, boolean auth, boolean database, boolean healthEndpoint) {
         String generate = generateTs ? "        generateTs = true\n" : "";
         List<String> imports = new ArrayList<>(List.of(
             "io.github.nijasc.ktor.svelte.Svelte",
@@ -1378,18 +1773,6 @@ public class Setup {
             "io.ktor.server.routing.get",
             "io.ktor.server.routing.routing",
             "kotlinx.serialization.Serializable"));
-        StringBuilder contextRoutes = new StringBuilder();
-        if (hexagon != null) {
-            for (BoundedContext context : hexagon.contexts()) {
-                String base = packageName + "." + context.name();
-                String repository = (database ? "Exposed" : "InMemory") + context.aggregate() + "Repository";
-                imports.add(base + ".adapters.persistence." + repository);
-                imports.add(base + ".adapters.web." + context.name() + "Routes");
-                imports.add(base + ".application." + context.aggregate() + "Service");
-                contextRoutes.append("        ").append(context.name()).append("Routes(")
-                    .append(context.aggregate()).append("Service(").append(repository).append("()))\n");
-            }
-        }
         return kotlinFile(packageName, imports, "")
             + "@Serializable\ndata class Greeting(\n    val message: String,\n)\n\n"
             + "fun main() {\n"
@@ -1412,20 +1795,8 @@ public class Setup {
             + "        }\n"
             + (database ? "        databaseRoutes()\n" : "")
             + (auth ? "        authRoutes(" + (database ? "DatabaseUserStore()" : "MemoryUserStore()") + ")\n" : "")
-            + contextRoutes
             + "    }\n"
             + "}\n";
-    }
-
-    private static String errorsSource(String packageName, Hexagon hexagon) {
-        String source = fill(ERRORS_KT, packageName);
-        if (hexagon == null || !hexagon.kernel()) return source;
-        String handler = "        exception<DomainException> { call, cause ->\n"
-            + "            call.respond(HttpStatusCode.UnprocessableEntity, Problem(cause.message))\n"
-            + "        }\n";
-        return mergeImports(
-            source.replace("        exception<BadRequestException>", handler + "        exception<BadRequestException>"),
-            List.of(packageName + ".kernel.DomainException"));
     }
 
     private static void writeMessages(Path directory, List<String> locales) throws IOException {
@@ -1440,7 +1811,7 @@ public class Setup {
         boolean daisy, boolean tailwind, boolean lucide, boolean i18n, boolean auth, boolean generateTs, boolean database, Hexagon hexagon) {
         StringBuilder script = new StringBuilder();
         if (lucide) script.append("    import Icon from '#icon';\n");
-        if (i18n) script.append(auth ? "    import { getLocale, localizeHref, m } from '#i18n';\n" : "    import { getLocale, m } from '#i18n';\n");
+        if (i18n) script.append(auth || hexagon != null ? "    import { getLocale, localizeHref, m } from '#i18n';\n" : "    import { getLocale, m } from '#i18n';\n");
         if (script.length() > 0) script.append("\n");
         script.append("    const docs = 'https://nijasc.github.io/ktor-svelte';\n");
         String signIn = !auth ? "" : "    <a" + (daisy ? " class=\"btn mt-4\"" : "") + " href=" + (i18n ? "{localizeHref('/login')}" : "\"/login\"") + ">Sign in</a>\n";
@@ -1453,7 +1824,9 @@ public class Setup {
         String list = tailwind ? " class=\"mt-2 list-disc pl-6\"" : "";
         String link = daisy ? " class=\"link\"" : "";
         List<String> setUp = new ArrayList<>();
-        setUp.add("<code>/api/hello</code> answers from Kotlin, in <code>Application.kt</code>");
+        String api = hexagon == null ? "/api/hello" : "/api/" + hexagon.features().get(0).name();
+        if (hexagon == null) setUp.add("<code>/api/hello</code> answers from Kotlin, in <code>Application.kt</code>");
+        else setUp.add("<code>app</code> starts Ktor and wires every feature in <code>Wiring.kt</code>, and <code>platform</code> holds settings, errors" + (database ? " and the database" : ""));
         if (generateTs) setUp.add(docsLink(link, "features/typescript", "A typed client") + " in <code>src/lib/api</code>");
         if (daisy) setUp.add(docsLink(link, "features/frontend-libraries#daisyui", "DaisyUI") + ", themed from Gradle");
         if (tailwind && !daisy) setUp.add(docsLink(link, "features/frontend-libraries#tailwind", "Tailwind") + ", set up from Gradle");
@@ -1462,9 +1835,11 @@ public class Setup {
         if (auth) setUp.add(docsLink(link, "features/auth", "Sign in") + " with sessions and hashed passwords");
         if (database) setUp.add("Postgres with Exposed. Start it with <code>docker compose up -d</code>");
         if (hexagon != null) {
-            for (BoundedContext context : hexagon.contexts()) {
-                setUp.add("The <code>" + context.name() + "</code> context, with <code>" + context.aggregate() + "</code> at <code>/api/" + context.name() + "</code>, split into domain, application and adapters");
+            for (Feature feature : hexagon.features()) {
+                String href = i18n ? "{localizeHref('/" + feature.name() + "')}" : "\"/" + feature.name() + "\"";
+                setUp.add("The <a" + link + " href=" + href + "><code>" + feature.name() + "</code></a> feature, with <code>" + feature.aggregate() + "</code> at <code>/api/" + feature.name() + "</code>, its use cases and its adapters");
             }
+            if (auth) setUp.add("The <code>auth</code> feature, with the <code>RegisterUser</code> and <code>SignIn</code> use cases");
         }
         List<String> next = new ArrayList<>();
         next.add("Add a route in Kotlin and save: the app restarts" + (generateTs ? " and the typed client follows" : ""));
@@ -1474,7 +1849,7 @@ public class Setup {
         return "<script lang=\"ts\">\n" + script + "</script>\n\n"
             + "<main" + mainClass + ">\n"
             + "    <h1" + titleClass + ">" + icon + title + "</h1>\n"
-            + "    <p>Edit <code>frontend/src/routes/+page.svelte</code>. Your API is at <code>/api/hello</code>.</p>\n"
+            + "    <p>Edit <code>frontend/src/routes/+page.svelte</code>. Your API is at <code>" + api + "</code>.</p>\n"
             + "    <a" + button + " href={docs}>Read the docs</a>\n"
             + signIn
             + "    <h2" + heading + ">What is set up</h2>\n"
@@ -1583,7 +1958,10 @@ public class Setup {
         String postgresql;
         String flyway;
         String ideaExt;
+        String junit;
         Path localBuild;
+        Path wrapperSource;
+        boolean mavenLocal;
     }
 
     private static final class Ui {
@@ -2025,9 +2403,27 @@ public class Setup {
         boolean exposedTime
     ) {}
 
-    private record BoundedContext(String name, String aggregate) {}
+    private record Feature(String name, String aggregate) {}
 
-    private record Hexagon(List<BoundedContext> contexts, boolean layered, boolean kernel) {}
+    private record Hexagon(List<Feature> features) {}
+
+    private record HexagonOptions(
+        boolean generateTs,
+        boolean tailwind,
+        boolean daisy,
+        boolean lucide,
+        boolean i18n,
+        List<String> locales,
+        String strategy,
+        boolean auth,
+        boolean database,
+        boolean flyway,
+        boolean exposedTime,
+        boolean flatPackages,
+        boolean releasePlease,
+        boolean agents,
+        boolean healthEndpoint
+    ) {}
 
     private static final class SetupException extends RuntimeException {
         private static final long serialVersionUID = 1L;
@@ -2036,6 +2432,11 @@ public class Setup {
             super(message);
         }
     }
+
+    private static final String KONSIST_VERSION = "0.18.1";
+    private static final String MAIN = "main";
+    private static final String MAIN_SNAPSHOT = "main-SNAPSHOT";
+    private static final String GIT_REPOSITORY = "https://github.com/nijasc/ktor-svelte.git";
 
     private static final List<String> LINT_PACKAGES = List.of(
         "@eslint/js\": \"^10.0.1",
@@ -2106,10 +2507,81 @@ public class Setup {
         ) : RuntimeException(message)
         """;
 
-    private static final String AGGREGATE_KT = """
+    private static final String PLATFORM_ENV_KT = """
+        private val localEnv: Map<String, String> by lazy {
+            generateSequence(File("").absoluteFile) { it.parentFile }
+                .map { it.resolve(".env") }
+                .firstOrNull { it.isFile }
+                ?.readLines()
+                ?.filter { "=" in it && !it.trimStart().startsWith("#") }
+                ?.associate { it.substringBefore('=').trim() to it.substringAfter('=').trim() }
+                ?.filterValues { it.isNotEmpty() }
+                .orEmpty()
+        }
+
+        fun env(name: String): String? = System.getenv(name) ?: localEnv[name]
+
+        fun requireEnv(name: String): String = env(name) ?: error("Set $name in the environment or in .env. See .env.example.")
+        """;
+
+    private static final String PLATFORM_DATABASE_KT = """
+        private const val MAX_POOL_SIZE = 10
+        private const val CONNECTION_TIMEOUT_MILLIS = 5_000L
+
+        private data class ConnectionSettings(
+            val url: String,
+            val user: String,
+            val password: String,
+        )
+
+        private fun connectionSettings(databaseUrl: String): ConnectionSettings {
+            if (databaseUrl.startsWith("jdbc:")) {
+                return ConnectionSettings(databaseUrl, requireEnv("POSTGRES_USER"), requireEnv("POSTGRES_PASSWORD"))
+            }
+            val uri = URI(databaseUrl)
+            val credentials =
+                uri.rawUserInfo
+                    .orEmpty()
+                    .split(':', limit = 2)
+                    .map { URLDecoder.decode(it, Charsets.UTF_8) }
+            val port = if (uri.port == -1) "" else ":${uri.port}"
+            val query = uri.rawQuery?.let { "?$it" }.orEmpty()
+            return ConnectionSettings(
+                "jdbc:postgresql://${uri.host}$port${uri.rawPath}$query",
+                credentials.getOrElse(0) { "" },
+                credentials.getOrElse(1) { "" },
+            )
+        }
+
+        __SIGNATURE__
+            monitor.subscribe(ApplicationStarted) {
+                val settings = connectionSettings(requireEnv("DATABASE_URL"))
+                val dataSource =
+                    HikariDataSource(
+                        HikariConfig().apply {
+                            jdbcUrl = settings.url
+                            username = settings.user
+                            password = settings.password
+                            maximumPoolSize = MAX_POOL_SIZE
+                            connectionTimeout = CONNECTION_TIMEOUT_MILLIS
+                        },
+                    )
+                monitor.subscribe(ApplicationStopped) { dataSource.close() }
+                Database.connect(dataSource)
+        __SCHEMA__
+            }
+        }
+
+        suspend fun <T> dbQuery(block: () -> T): T = withContext(Dispatchers.IO) { transaction { block() } }
+        """;
+
+    private static final String FEATURE_DOMAIN_KT = """
+        import __KERNEL__.DomainException
+        import kotlin.uuid.Uuid
+
         @JvmInline
         value class __AGGREGATE__Id(
-            val value: String,
+            val value: Uuid,
         )
 
         data class __AGGREGATE__(
@@ -2117,34 +2589,63 @@ public class Setup {
             val name: String,
         ) {
             init {
-        __INVARIANT__
+                if (name.isBlank()) throw DomainException("__AGGREGATE__ needs a name.")
             }
         }
         """;
 
-    private static final String REPOSITORY_KT = """
-        interface __AGGREGATE__Repository {
-            suspend fun save(__VARIABLE__: __AGGREGATE__)
+    private static final String FEATURE_PORT_KT = """
+        import __BASE__.domain.__AGGREGATE__
+
+        interface __PORT__ {
+            suspend fun add(__VARIABLE__: __AGGREGATE__)
 
             suspend fun all(): List<__AGGREGATE__>
         }
         """;
 
-    private static final String SERVICE_KT = """
-        class __AGGREGATE__Service(
-            private val repository: __AGGREGATE__Repository,
+    private static final String FEATURE_CREATE_KT = """
+        import __BASE__.domain.__AGGREGATE__
+        import __BASE__.domain.__AGGREGATE__Id
+        import kotlin.uuid.Uuid
+
+        class Create__AGGREGATE__(
+            private val __PORT_VARIABLE__: __PORT__,
         ) {
-            suspend fun create(name: String): __AGGREGATE__ {
-                val __VARIABLE__ = __AGGREGATE__(__AGGREGATE__Id(UUID.randomUUID().toString()), name.trim())
-                repository.save(__VARIABLE__)
+            suspend operator fun invoke(name: String): __AGGREGATE__ {
+                val __VARIABLE__ = __AGGREGATE__(__AGGREGATE__Id(Uuid.random()), name.trim())
+                __PORT_VARIABLE__.add(__VARIABLE__)
                 return __VARIABLE__
             }
-
-            suspend fun list(): List<__AGGREGATE__> = repository.all()
         }
         """;
 
-    private static final String ROUTES_KT = """
+    private static final String FEATURE_LIST_KT = """
+        import __BASE__.domain.__AGGREGATE__
+
+        class List__PORT__(
+            private val __PORT_VARIABLE__: __PORT__,
+        ) {
+            suspend operator fun invoke(): List<__AGGREGATE__> = __PORT_VARIABLE__.all()
+        }
+        """;
+
+    private static final String FEATURE_ROUTES_KT = """
+        import __BASE__.application.Create__AGGREGATE__
+        import __BASE__.application.List__PORT__
+        import __BASE__.domain.__AGGREGATE__
+        import io.github.nijasc.ktor.svelte.Validated
+        import io.github.nijasc.ktor.svelte.Validator
+        import io.ktor.http.HttpStatusCode
+        import io.ktor.openapi.JsonSchema
+        import io.ktor.server.request.receive
+        import io.ktor.server.response.respond
+        import io.ktor.server.routing.Route
+        import io.ktor.server.routing.get
+        import io.ktor.server.routing.post
+        import io.ktor.server.routing.route
+        import kotlinx.serialization.Serializable
+
         private const val MAX_NAME_LENGTH = 200
 
         @Serializable
@@ -2163,26 +2664,34 @@ public class Setup {
             val name: String,
         )
 
-        fun Route.__CONTEXT__Routes(service: __AGGREGATE__Service) {
-            route("/api/__CONTEXT__") {
+        fun Route.__FEATURE__Routes(
+            create__AGGREGATE__: Create__AGGREGATE__,
+            list__PORT__: List__PORT__,
+        ) {
+            route("/api/__FEATURE__") {
                 get {
-                    call.respond(service.list().map { it.toView() })
+                    call.respond(list__PORT__().map { it.toView() })
                 }
                 post {
                     val request = call.receive<New__AGGREGATE__>()
-                    call.respond(HttpStatusCode.Created, service.create(request.name).toView())
+                    call.respond(HttpStatusCode.Created, create__AGGREGATE__(request.name).toView())
                 }
             }
         }
 
-        private fun __AGGREGATE__.toView() = __AGGREGATE__View(id.value, name)
+        private fun __AGGREGATE__.toView() = __AGGREGATE__View(id.value.toString(), name)
         """;
 
-    private static final String MEMORY_REPOSITORY_KT = """
-        class InMemory__AGGREGATE__Repository : __AGGREGATE__Repository {
+    private static final String FEATURE_MEMORY_KT = """
+        import __BASE__.application.__PORT__
+        import __BASE__.domain.__AGGREGATE__
+        import __BASE__.domain.__AGGREGATE__Id
+        import java.util.concurrent.ConcurrentHashMap
+
+        class InMemory__PORT__ : __PORT__ {
             private val items = ConcurrentHashMap<__AGGREGATE__Id, __AGGREGATE__>()
 
-            override suspend fun save(__VARIABLE__: __AGGREGATE__) {
+            override suspend fun add(__VARIABLE__: __AGGREGATE__) {
                 items[__VARIABLE__.id] = __VARIABLE__
             }
 
@@ -2190,7 +2699,16 @@ public class Setup {
         }
         """;
 
-    private static final String EXPOSED_REPOSITORY_KT = """
+    private static final String FEATURE_EXPOSED_KT = """
+        import __BASE__.application.__PORT__
+        import __BASE__.domain.__AGGREGATE__
+        import __BASE__.domain.__AGGREGATE__Id
+        import __PLATFORM__.dbQuery
+        import org.jetbrains.exposed.v1.core.Table
+        import org.jetbrains.exposed.v1.jdbc.insert
+        import org.jetbrains.exposed.v1.jdbc.selectAll
+        import kotlin.uuid.Uuid
+
         private const val ID_LENGTH = 36
         private const val NAME_LENGTH = 200
 
@@ -2201,26 +2719,551 @@ public class Setup {
             override val primaryKey = PrimaryKey(id)
         }
 
-        class Exposed__AGGREGATE__Repository : __AGGREGATE__Repository {
-            override suspend fun save(__VARIABLE__: __AGGREGATE__) {
-                withContext(Dispatchers.IO) {
-                    transaction {
-                        __AGGREGATE__Table.upsert {
-                            it[__AGGREGATE__Table.id] = __VARIABLE__.id.value
-                            it[__AGGREGATE__Table.name] = __VARIABLE__.name
-                        }
+        class Exposed__PORT__ : __PORT__ {
+            override suspend fun add(__VARIABLE__: __AGGREGATE__) {
+                dbQuery {
+                    __AGGREGATE__Table.insert {
+                        it[__AGGREGATE__Table.id] = __VARIABLE__.id.value.toString()
+                        it[__AGGREGATE__Table.name] = __VARIABLE__.name
                     }
                 }
             }
 
             override suspend fun all(): List<__AGGREGATE__> =
-                withContext(Dispatchers.IO) {
-                    transaction {
-                        __AGGREGATE__Table
-                            .selectAll()
-                            .orderBy(__AGGREGATE__Table.name)
-                            .map { __AGGREGATE__(__AGGREGATE__Id(it[__AGGREGATE__Table.id]), it[__AGGREGATE__Table.name]) }
+                dbQuery {
+                    __AGGREGATE__Table
+                        .selectAll()
+                        .orderBy(__AGGREGATE__Table.name)
+                        .map { __AGGREGATE__(__AGGREGATE__Id(Uuid.parse(it[__AGGREGATE__Table.id])), it[__AGGREGATE__Table.name]) }
+                }
+        }
+        """;
+
+    private static final String FEATURE_TEST_KT = """
+        import __BASE__.adapters.persistence.InMemory__PORT__
+        import __KERNEL__.DomainException
+        import kotlinx.coroutines.runBlocking
+        import kotlin.test.Test
+        import kotlin.test.assertEquals
+        import kotlin.test.assertFailsWith
+
+        class Create__AGGREGATE__Test {
+            private val __PORT_VARIABLE__ = InMemory__PORT__()
+            private val create__AGGREGATE__ = Create__AGGREGATE__(__PORT_VARIABLE__)
+            private val list__PORT__ = List__PORT__(__PORT_VARIABLE__)
+
+            @Test
+            fun `a new __VARIABLE__ is trimmed and listed`() =
+                runBlocking {
+                    create__AGGREGATE__("  First  ")
+                    assertEquals(listOf("First"), list__PORT__().map { it.name })
+                }
+
+            @Test
+            fun `a blank name is rejected`() {
+                assertFailsWith<DomainException> { runBlocking { create__AGGREGATE__(" ") } }
+            }
+        }
+        """;
+
+    private static final String APPLICATION_TEST_KT = """
+        class ApplicationTest {
+            @Test
+            fun `a new __AGGREGATE__ shows up in the list`() =
+                testApplication {
+                    application { app(Wiring.inMemory()) }
+                    val created =
+                        client.post("/api/__FEATURE__") {
+                            contentType(ContentType.Application.Json)
+                            setBody("{\\"name\\":\\"First\\"}")
+                        }
+                    assertEquals(HttpStatusCode.Created, created.status)
+                    assertContains(client.get("/api/__FEATURE__").bodyAsText(), "First")
+                }
+        }
+        """;
+
+    private static final String ARCHITECTURE_TEST_KT = """
+        package __PACKAGE__
+
+        import com.lemonappdev.konsist.api.Konsist
+        import com.lemonappdev.konsist.api.declaration.KoFileDeclaration
+        import com.lemonappdev.konsist.api.verify.assertFalse
+        import kotlin.test.Test
+
+        private const val BASE = "__PACKAGE__"
+        private val SHARED = setOf("kernel", "platform")
+        private val FRAMEWORKS = listOf("io.ktor.", "org.jetbrains.exposed.", "kotlinx.serialization.", "com.zaxxer.", "org.flywaydb.")
+
+        class ArchitectureTest {
+            private val files = Konsist.scopeFromProduction().files
+
+            @Test
+            fun `the domain knows only the kernel`() {
+                files.inLayer("domain").assertFalse { file ->
+                    file.importNames().any { name ->
+                        FRAMEWORKS.any(name::startsWith) || ".application." in name || ".adapters." in name || name.startsWith("$BASE.platform.")
                     }
+                }
+            }
+
+            @Test
+            fun `use cases never reach into adapters or frameworks`() {
+                files.inLayer("application").assertFalse { file ->
+                    file.importNames().any { name -> FRAMEWORKS.any(name::startsWith) || ".adapters." in name }
+                }
+            }
+
+            @Test
+            fun `features never use each other`() {
+                files.assertFalse { file ->
+                    val own = featureOf(file.packageName())
+                    own != null && file.importNames().any { name -> featureOf(name).let { it != null && it != own } }
+                }
+            }
+
+            @Test
+            fun `the kernel depends on nothing else`() {
+                files.filter { moduleOf(it.packageName()) == "kernel" }.assertFalse { file ->
+                    file.importNames().any { name -> FRAMEWORKS.any(name::startsWith) || (name.startsWith("$BASE.") && moduleOf(name) != "kernel") }
+                }
+            }
+
+            @Test
+            fun `the platform knows no feature`() {
+                files.filter { moduleOf(it.packageName()) == "platform" }.assertFalse { file ->
+                    file.importNames().any { featureOf(it) != null }
+                }
+            }
+        }
+
+        private fun KoFileDeclaration.packageName() = packagee?.name.orEmpty()
+
+        private fun KoFileDeclaration.importNames() = imports.map { it.name }
+
+        private fun List<KoFileDeclaration>.inLayer(layer: String) = filter { featureOf(it.packageName()) != null && ".$layer" in it.packageName() }
+
+        private fun moduleOf(name: String): String? = name.takeIf { it.startsWith("$BASE.") }?.removePrefix("$BASE.")?.substringBefore('.')
+
+        private fun featureOf(name: String): String? = moduleOf(name)?.takeIf { it !in SHARED }
+        """;
+
+    private static final String FEATURE_PAGE_TYPED = """
+        <script lang="ts">
+            import { onMount } from 'svelte';
+            import { api } from '#api';
+
+            let items = $state<Awaited<ReturnType<typeof api.__FEATURE__.list>>>([]);
+            let name = $state('');
+            let error = $state('');
+
+            async function load() {
+                items = await api.__FEATURE__.list();
+            }
+
+            async function add(event: SubmitEvent) {
+                event.preventDefault();
+                error = '';
+                try {
+                    await api.__FEATURE__.create({ name });
+                    name = '';
+                    await load();
+                } catch (failure) {
+                    error = failure instanceof Error ? failure.message : 'Something went wrong.';
+                }
+            }
+
+            onMount(load);
+        </script>
+        """;
+
+    private static final String FEATURE_PAGE_FETCH = """
+        <script lang="ts">
+            import { onMount } from 'svelte';
+
+            type Item = { id: string; name: string };
+
+            let items = $state<Item[]>([]);
+            let name = $state('');
+            let error = $state('');
+
+            async function load() {
+                items = await (await fetch('/api/__FEATURE__')).json();
+            }
+
+            async function add(event: SubmitEvent) {
+                event.preventDefault();
+                error = '';
+                const response = await fetch('/api/__FEATURE__', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ name })
+                });
+                if (!response.ok) {
+                    error = (await response.json().catch(() => ({}))).message ?? 'Something went wrong.';
+                    return;
+                }
+                name = '';
+                await load();
+            }
+
+            onMount(load);
+        </script>
+        """;
+
+    private static final String FEATURE_PAGE_MARKUP = """
+
+        <main__MAIN__>
+            <h1__HEADING__>__TITLE__</h1>
+            <form__FORM__ onsubmit={add}>
+                <input__INPUT__ bind:value={name} placeholder="Name of the new __AGGREGATE__" required />
+                <button__BUTTON__ type="submit">Add</button>
+            </form>
+            {#if error}<p role="alert">{error}</p>{/if}
+            <ul__LIST__>
+                {#each items as item (item.id)}
+                    <li__ITEM__>{item.name}</li>
+                {/each}
+            </ul>
+        </main>
+        """;
+
+    private static final String AUTH_USER_KT = """
+        import __KERNEL__.DomainException
+
+        data class User(
+            val username: String,
+            val passwordHash: String,
+        ) {
+            init {
+                if (username.isBlank()) throw DomainException("Pick a username.")
+            }
+        }
+        """;
+
+    private static final String AUTH_USERS_KT = """
+        import __BASE__.domain.User
+
+        interface Users {
+            suspend fun add(user: User): Boolean
+
+            suspend fun find(username: String): User?
+        }
+        """;
+
+    private static final String AUTH_PASSWORD_HASHER_KT = """
+        interface PasswordHasher {
+            suspend fun hash(password: String): String
+
+            suspend fun matches(
+                password: String,
+                hash: String,
+            ): Boolean
+        }
+        """;
+
+    private static final String AUTH_REGISTER_KT = """
+        import __BASE__.domain.User
+
+        class RegisterUser(
+            private val users: Users,
+            private val passwords: PasswordHasher,
+        ) {
+            suspend operator fun invoke(
+                username: String,
+                password: String,
+            ): User? {
+                val user = User(username.trim(), passwords.hash(password))
+                return user.takeIf { users.add(it) }
+            }
+        }
+        """;
+
+    private static final String AUTH_SIGN_IN_KT = """
+        import __BASE__.domain.User
+
+        private const val DECOY_PASSWORD = "a password nobody has"
+
+        class SignIn(
+            private val users: Users,
+            private val passwords: PasswordHasher,
+        ) {
+            private var decoyHash: String? = null
+
+            suspend operator fun invoke(
+                username: String,
+                password: String,
+            ): User? {
+                val user = users.find(username.trim())
+                val matches = passwords.matches(password, user?.passwordHash ?: decoyHash())
+                return user?.takeIf { matches }
+            }
+
+            private suspend fun decoyHash(): String = decoyHash ?: passwords.hash(DECOY_PASSWORD).also { decoyHash = it }
+        }
+        """;
+
+    private static final String AUTH_ROUTES_KT = """
+        import __BASE__.application.RegisterUser
+        import __BASE__.application.SignIn
+        import __PLATFORM__.Problem
+        import __PLATFORM__.env
+        import io.github.nijasc.ktor.svelte.Validated
+        import io.github.nijasc.ktor.svelte.Validator
+        import io.ktor.http.HttpStatusCode
+        import io.ktor.openapi.JsonSchema
+        import io.ktor.server.application.Application
+        import io.ktor.server.application.install
+        import io.ktor.server.application.log
+        import io.ktor.server.auth.Authentication
+        import io.ktor.server.auth.authenticate
+        import io.ktor.server.auth.principal
+        import io.ktor.server.auth.session
+        import io.ktor.server.request.receive
+        import io.ktor.server.response.respond
+        import io.ktor.server.routing.Route
+        import io.ktor.server.routing.get
+        import io.ktor.server.routing.post
+        import io.ktor.server.routing.route
+        import io.ktor.server.sessions.SessionTransportTransformerMessageAuthentication
+        import io.ktor.server.sessions.Sessions
+        import io.ktor.server.sessions.clear
+        import io.ktor.server.sessions.cookie
+        import io.ktor.server.sessions.sessions
+        import io.ktor.server.sessions.set
+        import kotlinx.serialization.Serializable
+        import java.security.SecureRandom
+        import java.util.Base64
+
+        private const val MIN_SECRET_LENGTH = 32
+        private const val MIN_PASSWORD_LENGTH = 12
+        private const val MAX_PASSWORD_LENGTH = 200
+        private const val MAX_USERNAME_LENGTH = 64
+        private const val SESSION_SECONDS = 60L * 60 * 24 * 7
+
+        @Serializable
+        data class UserSession(
+            val username: String,
+        )
+
+        @Serializable
+        data class CurrentUser(
+            val username: String,
+        )
+
+        @Serializable
+        data class Credentials(
+            @JsonSchema.MaxLength(MAX_USERNAME_LENGTH)
+            val username: String,
+            @JsonSchema.MinLength(MIN_PASSWORD_LENGTH)
+            @JsonSchema.MaxLength(MAX_PASSWORD_LENGTH)
+            val password: String,
+        ) : Validated {
+            override fun Validator.rules() {
+                check(::username, username.isNotBlank()) { "Pick a username." }
+            }
+        }
+
+        fun Application.configureAuth() {
+            val secret = env("SESSION_SECRET") ?: temporarySecret()
+            require(secret.length >= MIN_SECRET_LENGTH) { "SESSION_SECRET needs at least $MIN_SECRET_LENGTH characters." }
+            install(Sessions) {
+                cookie<UserSession>("session") {
+                    cookie.path = "/"
+                    cookie.httpOnly = true
+                    cookie.secure = env("COOKIE_SECURE")?.toBoolean() ?: true
+                    cookie.maxAgeInSeconds = SESSION_SECONDS
+                    cookie.extensions["SameSite"] = "Lax"
+                    transform(SessionTransportTransformerMessageAuthentication(secret.toByteArray()))
+                }
+            }
+            install(Authentication) {
+                session<UserSession>("session") {
+                    validate { it }
+                    challenge { call.respond(HttpStatusCode.Unauthorized, Problem("Sign in first.")) }
+                }
+            }
+        }
+
+        fun Route.authRoutes(
+            registerUser: RegisterUser,
+            signIn: SignIn,
+        ) {
+            route("/api/auth") {
+                post("/register") {
+                    val credentials = call.receive<Credentials>()
+                    val user = registerUser(credentials.username, credentials.password)
+                    if (user == null) {
+                        call.respond(HttpStatusCode.Conflict, Problem("That username is taken."))
+                        return@post
+                    }
+                    call.sessions.set(UserSession(user.username))
+                    call.respond(HttpStatusCode.Created, CurrentUser(user.username))
+                }
+                post("/login") {
+                    val credentials = call.receive<Credentials>()
+                    val user = signIn(credentials.username, credentials.password)
+                    if (user == null) {
+                        call.respond(HttpStatusCode.Unauthorized, Problem("Wrong username or password."))
+                        return@post
+                    }
+                    call.sessions.set(UserSession(user.username))
+                    call.respond(CurrentUser(user.username))
+                }
+                post("/logout") {
+                    call.sessions.clear<UserSession>()
+                    call.respond(HttpStatusCode.NoContent)
+                }
+                authenticate("session") {
+                    get("/me") {
+                        call.respond(CurrentUser(call.principal<UserSession>()!!.username))
+                    }
+                }
+            }
+        }
+
+        private fun Application.temporarySecret(): String {
+            log.warn("SESSION_SECRET is not set, so everyone is signed out when the app restarts.")
+            val bytes = ByteArray(MIN_SECRET_LENGTH)
+            SecureRandom().nextBytes(bytes)
+            return Base64.getEncoder().encodeToString(bytes)
+        }
+        """;
+
+    private static final String AUTH_PBKDF2_KT = """
+        import __BASE__.application.PasswordHasher
+        import kotlinx.coroutines.Dispatchers
+        import kotlinx.coroutines.withContext
+        import java.security.MessageDigest
+        import java.security.SecureRandom
+        import java.util.Base64
+        import javax.crypto.SecretKeyFactory
+        import javax.crypto.spec.PBEKeySpec
+
+        private const val HASH_ITERATIONS = 600_000
+        private const val HASH_BITS = 256
+        private const val SALT_BYTES = 16
+
+        class Pbkdf2PasswordHasher : PasswordHasher {
+            override suspend fun hash(password: String): String =
+                withContext(Dispatchers.Default) {
+                    val salt = ByteArray(SALT_BYTES)
+                    SecureRandom().nextBytes(salt)
+                    val encoder = Base64.getEncoder()
+                    "$HASH_ITERATIONS:${encoder.encodeToString(salt)}:${encoder.encodeToString(derive(password, salt, HASH_ITERATIONS))}"
+                }
+
+            override suspend fun matches(
+                password: String,
+                hash: String,
+            ): Boolean =
+                withContext(Dispatchers.Default) {
+                    val (iterations, salt, expected) = hash.split(':')
+                    val decoder = Base64.getDecoder()
+                    MessageDigest.isEqual(decoder.decode(expected), derive(password, decoder.decode(salt), iterations.toInt()))
+                }
+
+            private fun derive(
+                password: String,
+                salt: ByteArray,
+                iterations: Int,
+            ): ByteArray =
+                SecretKeyFactory
+                    .getInstance("PBKDF2WithHmacSHA256")
+                    .generateSecret(PBEKeySpec(password.toCharArray(), salt, iterations, HASH_BITS))
+                    .encoded
+        }
+        """;
+
+    private static final String AUTH_MEMORY_USERS_KT = """
+        import __BASE__.application.Users
+        import __BASE__.domain.User
+        import java.util.concurrent.ConcurrentHashMap
+
+        class InMemoryUsers : Users {
+            private val users = ConcurrentHashMap<String, User>()
+
+            override suspend fun add(user: User): Boolean = users.putIfAbsent(user.username, user) == null
+
+            override suspend fun find(username: String): User? = users[username]
+        }
+        """;
+
+    private static final String AUTH_EXPOSED_USERS_KT = """
+        import __BASE__.application.Users
+        import __BASE__.domain.User
+        import __PLATFORM__.dbQuery
+        import org.jetbrains.exposed.v1.core.Table
+        import org.jetbrains.exposed.v1.core.eq
+        import org.jetbrains.exposed.v1.jdbc.insertIgnore
+        import org.jetbrains.exposed.v1.jdbc.selectAll
+
+        private const val MAX_USERNAME_COLUMN = 64
+        private const val MAX_HASH_COLUMN = 255
+
+        object UserTable : Table("users") {
+            val username = varchar("username", MAX_USERNAME_COLUMN)
+            val passwordHash = varchar("password_hash", MAX_HASH_COLUMN)
+
+            override val primaryKey = PrimaryKey(username)
+        }
+
+        class ExposedUsers : Users {
+            override suspend fun add(user: User): Boolean =
+                dbQuery {
+                    UserTable
+                        .insertIgnore {
+                            it[username] = user.username
+                            it[passwordHash] = user.passwordHash
+                        }.insertedCount > 0
+                }
+
+            override suspend fun find(username: String): User? =
+                dbQuery {
+                    UserTable
+                        .selectAll()
+                        .where { UserTable.username eq username }
+                        .singleOrNull()
+                        ?.let { User(it[UserTable.username], it[UserTable.passwordHash]) }
+                }
+        }
+        """;
+
+    private static final String AUTH_TEST_KT = """
+        import __BASE__.adapters.persistence.InMemoryUsers
+        import kotlinx.coroutines.runBlocking
+        import kotlin.test.Test
+        import kotlin.test.assertEquals
+        import kotlin.test.assertNull
+
+        class SignInTest {
+            private val passwords =
+                object : PasswordHasher {
+                    override suspend fun hash(password: String) = "plain:$password"
+
+                    override suspend fun matches(
+                        password: String,
+                        hash: String,
+                    ) = hash == "plain:$password"
+                }
+            private val users = InMemoryUsers()
+            private val registerUser = RegisterUser(users, passwords)
+            private val signIn = SignIn(users, passwords)
+
+            @Test
+            fun `a registered user signs in with the right password only`() =
+                runBlocking {
+                    registerUser("ada", "correct horse battery")
+                    assertEquals("ada", signIn("ada", "correct horse battery")?.username)
+                    assertNull(signIn("ada", "wrong password"))
+                    assertNull(signIn("grace", "correct horse battery"))
+                }
+
+            @Test
+            fun `a taken username cannot register again`() =
+                runBlocking {
+                    registerUser("ada", "correct horse battery")
+                    assertNull(registerUser("ada", "another password"))
                 }
         }
         """;
@@ -2280,7 +3323,7 @@ public class Setup {
           "private": true,
           "type": "module",
           "devDependencies": {
-            "railway": "3.18.0"
+            "railway": "3.19.1"
           }
         }
         """;
@@ -2293,6 +3336,7 @@ public class Setup {
             types: [opened, synchronize, reopened, closed]
             paths:
               - .railway/**
+              - package.json
 
         permissions: {}
 
@@ -2311,10 +3355,10 @@ public class Setup {
               - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
                 with:
                   node-version: 24
-              - run: npm install --prefix .railway
-              - uses: railwayapp/config@9e17d413dbe219f19d62538d9c06b5dbb5e9abf8
+              - uses: railwayapp/config@71a26b7e0f7abd0a2c5700007f2dfe2722c1fb4e
                 with:
                   command: plan
+                  cli-version: 5.77.0
                   railway-token: ${{ secrets.RAILWAY_TOKEN }}
 
           apply:
@@ -2332,10 +3376,10 @@ public class Setup {
               - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
                 with:
                   node-version: 24
-              - run: npm install --prefix .railway
-              - uses: railwayapp/config@9e17d413dbe219f19d62538d9c06b5dbb5e9abf8
+              - uses: railwayapp/config@71a26b7e0f7abd0a2c5700007f2dfe2722c1fb4e
                 with:
                   command: apply
+                  cli-version: 5.77.0
                   railway-token: ${{ secrets.RAILWAY_TOKEN }}
         """;
 
@@ -2364,7 +3408,7 @@ public class Setup {
               - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
                 with:
                   node-version: 24
-              - run: npm install --global @railway/cli@5.75.0
+              - run: npm install --global @railway/cli@5.77.0
               - run: railway up --ci --service __NAME__
                 env:
                   RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
@@ -2885,7 +3929,7 @@ public class Setup {
         WORKDIR /app
         COPY . .
         RUN chmod +x gradlew && ./gradlew buildFatJar --no-daemon --console=plain
-        RUN cp build/libs/*-all.jar /app.jar
+        RUN cp __JARS__/*-all.jar /app.jar
 
         FROM eclipse-temurin:21-jre
         RUN useradd --system --no-create-home app
@@ -2903,6 +3947,8 @@ public class Setup {
         .kotlin
         .env
         build
+        **/build
+        node_modules
         frontend/node_modules
         frontend/.svelte-kit
         frontend/build
