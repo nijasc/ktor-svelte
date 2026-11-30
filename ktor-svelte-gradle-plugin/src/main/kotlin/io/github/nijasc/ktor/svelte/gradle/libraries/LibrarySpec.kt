@@ -93,6 +93,7 @@ public data class LibrarySpec internal constructor(
     val fonts: FontSpec? = null,
     val charts: Boolean = false,
     val installable: InstallableSpec? = null,
+    val agentsGuide: Boolean = true,
 ) : Serializable {
     internal val isEmpty: Boolean
         get() =

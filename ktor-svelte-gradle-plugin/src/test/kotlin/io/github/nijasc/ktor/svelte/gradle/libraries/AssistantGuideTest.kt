@@ -68,4 +68,11 @@ class AssistantGuideTest {
         val imagesOnly = LibrarySpec(null, null, false, null, 5173, "app.generated", images = true)
         assertFalse(ASSISTANT_GUIDE in frontendFiles(imagesOnly, null, false))
     }
+
+    @Test
+    fun `turning the guide off leaves it out while the other generated files stay`() {
+        val files = frontendFiles(plain.copy(agentsGuide = false), null, false)
+        assertFalse(ASSISTANT_GUIDE in files)
+        assertTrue(files.keys.any { it.startsWith("$GENERATED_DIR/") })
+    }
 }

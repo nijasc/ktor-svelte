@@ -532,6 +532,8 @@ Run `Debug frontend` in debug mode while `Dev` runs. IntelliJ opens the app at `
 
 It keeps any configuration that already exists.
 
+It also runs `svelteGenerateIdeaModule`, which makes the frontend folder its own IntelliJ web module next to the Gradle modules, so IntelliJ treats it as a JavaScript project: `src` is a source root, the build output and `.svelte-kit` are excluded, and the module shows up in the Project view and in Project Structure. The module file goes to `.idea/modules/` and is listed in `.idea/modules.xml`, next to any modules that are already there. When the project has no `.idea` folder yet, it also links the Gradle build in `.idea/gradle.xml`, so IntelliJ still imports the Gradle modules when you open the folder. Running it again changes nothing.
+
 | Configuration | What it runs |
 |---|---|
 | `Dev` | `svelteDevAll` |

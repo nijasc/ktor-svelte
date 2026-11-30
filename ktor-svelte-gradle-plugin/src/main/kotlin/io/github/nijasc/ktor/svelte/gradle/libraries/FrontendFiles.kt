@@ -67,7 +67,7 @@ internal fun frontendFiles(
         if (spec.lucide || keys.any { it.startsWith("$GENERATED_DIR/") }) {
             put(GENERATED_GIT_ATTRIBUTES, GIT_ATTRIBUTES)
             put(GENERATED_LINT_RULES, lintRulesSource(routes.takeIf { spec.routes }))
-            put(ASSISTANT_GUIDE, assistantGuide(spec, routes.takeIf { spec.routes }))
+            if (spec.agentsGuide) put(ASSISTANT_GUIDE, assistantGuide(spec, routes.takeIf { spec.routes }))
             put(CONFIRM_HELPER, renderTemplate("confirm.ts", mapOf("daisy" to (spec.daisy != null).toString())))
             put(MODAL_HELPER, renderTemplate("modal.ts"))
         }

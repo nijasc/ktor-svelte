@@ -1139,6 +1139,16 @@ Read `frontend/src/lib/ktor-svelte/AGENTS.md` before changing anything.
 
 Projects created by the setup script have that `AGENTS.md` already. ktor-svelte never edits a root `AGENTS.md` or `CLAUDE.md` of yours.
 
+To leave the guide out, for example because your team does not use coding assistants or keeps its own, turn it off:
+
+```kotlin
+svelte {
+    agentsGuide = false
+}
+```
+
+The next `svelteSync` deletes the generated `AGENTS.md`, and `svelteVerifySync` no longer expects it. The setup script turns it off when you answer no to agentic usage.
+
 ## Lint rules
 
 Next to the generated files, `svelteSync` writes `src/lib/ktor-svelte/eslint.js`, a small ESLint plugin with rules for mistakes that are easy to make in a ktor-svelte app. They show up in the editor while you type:
