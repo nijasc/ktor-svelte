@@ -313,7 +313,7 @@ get("/api/notes/{id}") {
 |---|---|
 | `String` | The text as it is |
 | `Int`, `Long` | A whole number |
-| `UUID` | A UUID |
+| `Uuid` | A UUID, as `kotlin.uuid.Uuid`. `java.util.UUID` works too |
 | An enum | A constant by name, in any case |
 
 A value that does not fit, such as `/api/notes/abc`, ends the request with Ktor's `NotFoundException`: the address names nothing, so the answer is 404, through your `StatusPages` if you have one. Asking for a parameter the route's path does not have, or for a type it cannot read, is a mistake in the route and fails with a 500 that says so.

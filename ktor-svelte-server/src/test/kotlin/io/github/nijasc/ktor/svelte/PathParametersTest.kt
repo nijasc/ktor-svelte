@@ -13,9 +13,12 @@ import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
+import kotlin.uuid.ExperimentalUuidApi
+import kotlin.uuid.Uuid
 
 enum class Shelf { Inbox, Archive }
 
+@OptIn(ExperimentalUuidApi::class)
 class PathParametersTest {
     private fun app(block: suspend ApplicationTestBuilder.() -> Unit) =
         testApplication {
@@ -29,7 +32,8 @@ class PathParametersTest {
                 routing {
                     get("/api/notes/{id}") { call.respondText("note ${call.pathParameter<Int>("id") + 1}") }
                     get("/api/big/{id}") { call.respondText("big ${call.pathParameter<Long>("id")}") }
-                    get("/api/files/{id}") { call.respondText("file ${call.pathParameter<UUID>("id").version()}") }
+                    get("/api/files/{id}") { call.respondText("file ${call.pathParameter<Uuid>("id")}") }
+                    get("/api/legacy/{id}") { call.respondText("legacy ${call.pathParameter<UUID>("id").version()}") }
                     get("/api/shelves/{shelf}") { call.respondText("shelf ${call.pathParameter<Shelf>("shelf")}") }
                     get("/api/tags/{name}") { call.respondText("tag ${call.pathParameter<String>("name")}") }
                     get("/api/wrong/{id}") { call.respondText(call.pathParameter<Int>("noteId").toString()) }
@@ -44,7 +48,11 @@ class PathParametersTest {
         app {
             assertEquals("note 8", client.get("/api/notes/7").bodyAsText())
             assertEquals("big 9000000000", client.get("/api/big/9000000000").bodyAsText())
-            assertEquals("file 4", client.get("/api/files/3f2b8c1e-5d47-4a1b-9c3e-8a7d6f5e4b3c").bodyAsText())
+            assertEquals(
+                "file 3f2b8c1e-5d47-4a1b-9c3e-8a7d6f5e4b3c",
+                client.get("/api/files/3F2B8C1E-5D47-4A1B-9C3E-8A7D6F5E4B3C").bodyAsText(),
+            )
+            assertEquals("legacy 4", client.get("/api/legacy/3f2b8c1e-5d47-4a1b-9c3e-8a7d6f5e4b3c").bodyAsText())
             assertEquals("shelf Archive", client.get("/api/shelves/archive").bodyAsText())
             assertEquals("tag kotlin", client.get("/api/tags/kotlin").bodyAsText())
         }
