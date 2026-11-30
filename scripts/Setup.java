@@ -41,6 +41,7 @@ public class Setup {
     private static final List<String> LICENSES = List.of("none", "MIT", "Apache-2.0", "BSD-3-Clause", "MPL-2.0", "GPL-3.0", "AGPL-3.0");
     private static final Pattern LICENSE_HOLDER = Pattern.compile("[^\\r\\n\\[\\]]+");
     private static final Pattern BRANCH_NAME = Pattern.compile("[A-Za-z0-9][A-Za-z0-9._/-]*");
+    private static final List<String> RESERVED_PROJECT_NAMES = List.of("app", "features", "kernel", "platform");
     private static final List<String> RESERVED_FEATURES = List.of("app", "auth", "build", "features", "frontend", "gradle", "platform", "src");
     private static final List<String> LAYERS = List.of("domain", "application", "adapters");
     private static final List<String> MANAGERS = List.of("bun", "pnpm", "npm", "yarn");
@@ -123,6 +124,9 @@ public class Setup {
         boolean exposedTime = database && confirm("exposed-time", "Add Exposed dates and times (timestamp, date and datetime columns)?", true);
         UI.section("Architecture");
         Hexagon hexagon = confirm("hexagonal", "Split the backend into hexagonal modules (app, kernel, platform, and domain, application and adapters modules per feature)?", true) ? askHexagon(auth) : null;
+        if (hexagon != null && RESERVED_PROJECT_NAMES.contains(accessor(name.replace('_', '-')).toLowerCase(Locale.ROOT))) {
+            throw new SetupException("A project with hexagonal modules cannot be called " + name + ", because it has a module of that name. Pick another name, or add --no-hexagonal.");
+        }
         boolean conventions = hexagon != null || confirm("conventions", "Add a convention plugin in build-logic, for multi-module projects?", false);
         UI.section("Workflow");
         boolean flatPackages = confirm("idea-ext", hexagon != null

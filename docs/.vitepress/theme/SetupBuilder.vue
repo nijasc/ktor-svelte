@@ -173,6 +173,9 @@ const step = ref(0);
 const stepErrors = computed<string[][]>(() => {
     const project: string[] = [];
     if (!projectName.test(form.name)) project.push('The project name may use letters, digits, dashes and underscores, and starts with a letter.');
+    else if (form.hexagonal && ['app', 'features', 'kernel', 'platform'].includes(form.name.toLowerCase().replace(/[-_]/g, ''))) {
+        project.push(`With hexagonal modules the project cannot be called ${form.name}, because it has a module of that name.`);
+    }
     if (!packageName.test(form.package)) project.push('Use a Kotlin package such as com.example.app.');
     if (form.license !== 'none' && /[[\]]/.test(form.licenseHolder)) project.push('The copyright holder cannot contain square brackets.');
     const frontend: string[] = [];

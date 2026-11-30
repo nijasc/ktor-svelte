@@ -201,8 +201,8 @@ jobs:
         run: |
           repository="$PWD"
           cd "$RUNNER_TEMP"
-          java "$repository/scripts/Setup.java" "--local-build=$repository" --yes --name=features --features=billing,orders --no-idea-ext --no-generate-ts --conventional-commits --no-live-templates --no-git
-          cd features
+          java "$repository/scripts/Setup.java" "--local-build=$repository" --yes --name=folders --features=billing,orders --no-idea-ext --no-generate-ts --conventional-commits --no-live-templates --no-git
+          cd folders
           ./gradlew check buildFatJar svelteCheck
           ./gradlew svelteRun --script=lint
           test -f features/billing/domain/src/main/kotlin/com/example/app/billing/domain/Billing.kt
@@ -229,6 +229,8 @@ jobs:
           repository="$PWD"
           cd "$RUNNER_TEMP"
           java "$repository/scripts/Setup.java" "--local-build=$repository" --dry-run --yes --name=preview --auth | tee preview.log
+          if java "$repository/scripts/Setup.java" "--local-build=$repository" --dry-run --yes --name=platform > reserved.log 2>&1; then exit 1; fi
+          grep -q "cannot be called platform" reserved.log
           grep -q "Nothing was written" preview.log
           grep -q "CreateNote.kt" preview.log
           grep -q "SignIn.kt" preview.log
