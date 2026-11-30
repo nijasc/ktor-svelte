@@ -27,6 +27,7 @@ import io.github.nijasc.ktor.svelte.gradle.tasks.SvelteFormatTask
 import io.github.nijasc.ktor.svelte.gradle.tasks.SvelteGenerateMigrationsTask
 import io.github.nijasc.ktor.svelte.gradle.tasks.SvelteGenerateSourcesTask
 import io.github.nijasc.ktor.svelte.gradle.tasks.SvelteGitHooksTask
+import io.github.nijasc.ktor.svelte.gradle.tasks.SvelteIdeaModuleTask
 import io.github.nijasc.ktor.svelte.gradle.tasks.SvelteInitTask
 import io.github.nijasc.ktor.svelte.gradle.tasks.SvelteInstallTask
 import io.github.nijasc.ktor.svelte.gradle.tasks.SvelteLiveTemplatesTask
@@ -332,6 +333,7 @@ public abstract class KtorSveltePlugin : Plugin<Project> {
                     },
                 devPort = extension.dev.port.get(),
                 generatedPackage = libraries.generatedPackage.getOrElse(DEFAULT_GENERATED_PACKAGE),
+                agentsGuide = extension.agentsGuide.getOrElse(true),
             )
         }
 
@@ -760,8 +762,16 @@ public abstract class KtorSveltePlugin : Plugin<Project> {
             task.description = "Writes IntelliJ live templates for routes, DTOs and client calls. Add --install to copy them into the IDE."
             task.templateFile.set(project.layout.buildDirectory.file("ktor-svelte/live-templates/ktor-svelte.xml"))
         }
+        project.tasks.register("svelteGenerateIdeaModule", SvelteIdeaModuleTask::class.java) { task ->
+            task.group = TASK_GROUP
+            task.description = "Registers the frontend as an IntelliJ web module next to the Gradle modules."
+            task.rootDirectory.set(project.rootProject.layout.projectDirectory)
+            task.frontendDir.set(extension.frontendDir)
+            task.outputDir.set(extension.outputDir)
+        }
         project.tasks.register("svelteGenerateRunConfigurations", SvelteRunConfigurationsTask::class.java) { task ->
             task.group = TASK_GROUP
+            task.finalizedBy("svelteGenerateIdeaModule")
             task.description = "Writes IntelliJ run configurations to .run in the root project."
             task.outputDirectory.set(
                 project.rootProject.layout.projectDirectory
@@ -1060,6 +1070,7 @@ public abstract class KtorSveltePlugin : Plugin<Project> {
         extension.utils.flyway.migrationsDir
             .convention(project.layout.projectDirectory.dir("src/main/resources/db/migration"))
         extension.timingSummary.convention(true)
+        extension.agentsGuide.convention(true)
         extension.dev.port.convention(5173)
         extension.dev.script.convention("dev")
         extension.dev.debugPort.convention(5005)

@@ -21,6 +21,7 @@ svelte {
     includeSourceMaps = false
     shortTaskNames = true
     timingSummary = true
+    agentsGuide = true
     precompress = true
     verifyLeaks = true
     dev {
@@ -51,6 +52,7 @@ svelte {
 | `includeSourceMaps` | `false` | Ships `.map` files in the JAR, where anyone can download them |
 | `shortTaskNames` | `true` | Registers `dev`, `sync`, `doctor` and `gen` as [short names](#short-task-names) for the tasks used most |
 | `timingSummary` | `true` | Ends a build that ran the frontend with a short table of how long each step took. See [Build times](#build-times) |
+| `agentsGuide` | `true` | Writes `src/lib/ktor-svelte/AGENTS.md`, a guide for coding assistants, with the other generated files. Set `false` to leave it out, and `svelteSync` deletes the generated copy. See [Guide for coding assistants](../features/components.md#guide-for-coding-assistants) |
 | `precompress` | `true` | Gzips text files of 1 KiB or more that have no `.br` or `.gz` variant yet, such as SVG, JSON and fonts from `static/`, and keeps the result only when it saves at least 10% |
 | `verifyLeaks` | `true` | Runs `svelteVerifyLeaks` before the build goes into the JAR. See [Secrets in the frontend build](../features/runtime-config.md#secrets-in-the-frontend-build) |
 | `libraries { }` | empty | Tailwind, DaisyUI, Lucide, i18n, typed routes and more. See [Libraries](#libraries) |
@@ -347,7 +349,8 @@ These run as part of `jar` and `processResources`, so you rarely call them yours
 | Task | Options | What it does |
 |---|---|---|
 | `svelteLiveTemplates` | `--install`, `--config-dir` | Writes IntelliJ [live templates](../guide/dev-workflow.md#live-templates) to `build/ktor-svelte/live-templates/`. `--install` copies them into every IntelliJ IDEA and WebStorm configuration it finds, `--config-dir=...` picks another JetBrains folder |
-| `svelteGenerateRunConfigurations` | | Writes IntelliJ [run configurations](../guide/dev-workflow.md#ide-run-configurations) to `.run/`, keeping any that exist: `Dev`, `Dev and debug`, `Debug app`, `Debug frontend`, `Ktor`, `Vite`, `Generate TypeScript`, `Build JAR`, `Type check frontend` and `Update frontend dependencies` |
+| `svelteGenerateIdeaModule` | | Registers `frontendDir` as an IntelliJ web module in `.idea/modules.xml`, next to the Gradle modules. See [IDE run configurations](../guide/dev-workflow.md#ide-run-configurations) |
+| `svelteGenerateRunConfigurations` | | Writes IntelliJ [run configurations](../guide/dev-workflow.md#ide-run-configurations) to `.run/`, keeping any that exist, then runs `svelteGenerateIdeaModule`: `Dev`, `Dev and debug`, `Debug app`, `Debug frontend`, `Ktor`, `Vite`, `Generate TypeScript`, `Build JAR`, `Type check frontend` and `Update frontend dependencies` |
 
 ## Gradle properties
 

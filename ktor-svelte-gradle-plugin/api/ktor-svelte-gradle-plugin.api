@@ -205,6 +205,7 @@ public abstract class io/github/nijasc/ktor/svelte/gradle/SvelteExtension {
 	public final fun frontend (Ljava/lang/String;)V
 	public final fun frontend (Ljava/lang/String;Lorg/gradle/api/Action;)V
 	public abstract fun getAddRuntimeDependency ()Lorg/gradle/api/provider/Property;
+	public abstract fun getAgentsGuide ()Lorg/gradle/api/provider/Property;
 	public abstract fun getBuildEnv ()Lorg/gradle/api/provider/SetProperty;
 	public abstract fun getBuildScript ()Lorg/gradle/api/provider/Property;
 	public abstract fun getBunVersion ()Lorg/gradle/api/provider/Property;
@@ -386,6 +387,7 @@ public final class io/github/nijasc/ktor/svelte/gradle/libraries/LibrarySpec : j
 	public final fun component13 ()Lio/github/nijasc/ktor/svelte/gradle/libraries/FontSpec;
 	public final fun component14 ()Z
 	public final fun component15 ()Lio/github/nijasc/ktor/svelte/gradle/libraries/InstallableSpec;
+	public final fun component16 ()Z
 	public final fun component2 ()Lio/github/nijasc/ktor/svelte/gradle/libraries/DaisySpec;
 	public final fun component3 ()Z
 	public final fun component4 ()Lio/github/nijasc/ktor/svelte/gradle/libraries/I18nSpec;
@@ -395,6 +397,7 @@ public final class io/github/nijasc/ktor/svelte/gradle/libraries/LibrarySpec : j
 	public final fun component8 ()Z
 	public final fun component9 ()Z
 	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAgentsGuide ()Z
 	public final fun getAllIcons ()Z
 	public final fun getCharts ()Z
 	public final fun getComponents ()Z
@@ -597,6 +600,14 @@ public abstract class io/github/nijasc/ktor/svelte/gradle/tasks/SvelteGitHooksTa
 	public abstract fun getRegenerateTasks ()Lorg/gradle/api/provider/ListProperty;
 	public abstract fun getRemove ()Lorg/gradle/api/provider/Property;
 	public final fun install ()V
+}
+
+public abstract class io/github/nijasc/ktor/svelte/gradle/tasks/SvelteIdeaModuleTask : org/gradle/api/DefaultTask {
+	public fun <init> ()V
+	public final fun generate ()V
+	public abstract fun getFrontendDir ()Lorg/gradle/api/file/DirectoryProperty;
+	public abstract fun getOutputDir ()Lorg/gradle/api/provider/Property;
+	public abstract fun getRootDirectory ()Lorg/gradle/api/file/DirectoryProperty;
 }
 
 public abstract class io/github/nijasc/ktor/svelte/gradle/tasks/SvelteInitTask : io/github/nijasc/ktor/svelte/gradle/tasks/SvelteToolTask {
