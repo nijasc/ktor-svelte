@@ -131,7 +131,8 @@ get("/api/notes/{id}/summary") {
 |---|---|
 | `String` | Any text |
 | `Int`, `Long` | A whole number that fits the type |
-| `java.util.UUID` | A UUID in its usual 36 character form |
+| `kotlin.uuid.Uuid` | A UUID in its usual 36 character form, in any letter case |
+| `java.util.UUID` | The same, for code that still uses the Java type |
 | An enum | One of its names, in any letter case |
 
 - A value that does not fit, such as `/api/notes/abc`, is answered with 404 before the route does any work, because nothing is at that address.
