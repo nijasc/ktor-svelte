@@ -8176,6 +8176,16 @@ Read `frontend/src/lib/ktor-svelte/AGENTS.md` before changing anything.
 
 Projects created by the setup script have that `AGENTS.md` already. ktor-svelte never edits a root `AGENTS.md` or `CLAUDE.md` of yours.
 
+To leave the guide out, for example because your team does not use coding assistants or keeps its own, turn it off:
+
+```kotlin
+svelte {
+    agentsGuide = false
+}
+```
+
+The next `svelteSync` deletes the generated `AGENTS.md`, and `svelteVerifySync` no longer expects it. The setup script turns it off when you answer no to agentic usage.
+
 ## Lint rules
 
 Next to the generated files, `svelteSync` writes `src/lib/ktor-svelte/eslint.js`, a small ESLint plugin with rules for mistakes that are easy to make in a ktor-svelte app. They show up in the editor while you type:
@@ -10582,6 +10592,8 @@ Run `Debug frontend` in debug mode while `Dev` runs. IntelliJ opens the app at `
 ```
 
 It keeps any configuration that already exists.
+
+It also runs `svelteGenerateIdeaModule`, which makes the frontend folder its own IntelliJ web module next to the Gradle modules, so IntelliJ treats it as a JavaScript project: `src` is a source root, the build output and `.svelte-kit` are excluded, and the module shows up in the Project view and in Project Structure. The module file goes to `.idea/modules/` and is listed in `.idea/modules.xml`, next to any modules that are already there. When the project has no `.idea` folder yet, it also links the Gradle build in `.idea/gradle.xml`, so IntelliJ still imports the Gradle modules when you open the folder. Running it again changes nothing.
 
 | Configuration | What it runs |
 |---|---|
@@ -14669,6 +14681,7 @@ svelte {
     includeSourceMaps = false
     shortTaskNames = true
     timingSummary = true
+    agentsGuide = true
     precompress = true
     verifyLeaks = true
     dev {
@@ -14699,6 +14712,7 @@ svelte {
 | `includeSourceMaps` | `false` | Ships `.map` files in the JAR, where anyone can download them |
 | `shortTaskNames` | `true` | Registers `dev`, `sync`, `doctor` and `gen` as [short names](#short-task-names) for the tasks used most |
 | `timingSummary` | `true` | Ends a build that ran the frontend with a short table of how long each step took. See [Build times](#build-times) |
+| `agentsGuide` | `true` | Writes `src/lib/ktor-svelte/AGENTS.md`, a guide for coding assistants, with the other generated files. Set `false` to leave it out, and `svelteSync` deletes the generated copy. See [Guide for coding assistants](https://nijasc.github.io/ktor-svelte/main/features/components#guide-for-coding-assistants) |
 | `precompress` | `true` | Gzips text files of 1 KiB or more that have no `.br` or `.gz` variant yet, such as SVG, JSON and fonts from `static/`, and keeps the result only when it saves at least 10% |
 | `verifyLeaks` | `true` | Runs `svelteVerifyLeaks` before the build goes into the JAR. See [Secrets in the frontend build](https://nijasc.github.io/ktor-svelte/main/features/runtime-config#secrets-in-the-frontend-build) |
 | `libraries { }` | empty | Tailwind, DaisyUI, Lucide, i18n, typed routes and more. See [Libraries](#libraries) |
@@ -14995,7 +15009,8 @@ These run as part of `jar` and `processResources`, so you rarely call them yours
 | Task | Options | What it does |
 |---|---|---|
 | `svelteLiveTemplates` | `--install`, `--config-dir` | Writes IntelliJ [live templates](https://nijasc.github.io/ktor-svelte/main/guide/dev-workflow#live-templates) to `build/ktor-svelte/live-templates/`. `--install` copies them into every IntelliJ IDEA and WebStorm configuration it finds, `--config-dir=...` picks another JetBrains folder |
-| `svelteGenerateRunConfigurations` | | Writes IntelliJ [run configurations](https://nijasc.github.io/ktor-svelte/main/guide/dev-workflow#ide-run-configurations) to `.run/`, keeping any that exist: `Dev`, `Dev and debug`, `Debug app`, `Debug frontend`, `Ktor`, `Vite`, `Generate TypeScript`, `Build JAR`, `Type check frontend` and `Update frontend dependencies` |
+| `svelteGenerateIdeaModule` | | Registers `frontendDir` as an IntelliJ web module in `.idea/modules.xml`, next to the Gradle modules. See [IDE run configurations](https://nijasc.github.io/ktor-svelte/main/guide/dev-workflow#ide-run-configurations) |
+| `svelteGenerateRunConfigurations` | | Writes IntelliJ [run configurations](https://nijasc.github.io/ktor-svelte/main/guide/dev-workflow#ide-run-configurations) to `.run/`, keeping any that exist, then runs `svelteGenerateIdeaModule`: `Dev`, `Dev and debug`, `Debug app`, `Debug frontend`, `Ktor`, `Vite`, `Generate TypeScript`, `Build JAR`, `Type check frontend` and `Update frontend dependencies` |
 
 ## Gradle properties
 
