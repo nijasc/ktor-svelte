@@ -27,16 +27,16 @@ my-app/
     src/test/kotlin/
       ApplicationTest.kt      the whole app with Wiring.inMemory()
       ArchitectureTest.kt     the layer rules, checked with Konsist
-  kernel/                     DomainException, no dependencies
-  platform/                   Env.kt, Errors.kt and, with Postgres, Database.kt
+  kernel/                     DomainException and, with sign in, UserId. No dependencies
+  platform/                   Settings.kt, Errors.kt, Env.kt, Database.kt with Postgres, Sessions.kt with sign in
   features/
     notes/
       src/main/kotlin/
-        domain/               Note and its rules
+        domain/               Note, NoteName and their rules
         application/          the Notes port, CreateNote and ListNotes
         adapters/web/         routes and DTOs
         adapters/persistence/ InMemoryNotes and, with Postgres, ExposedNotes
-      src/test/kotlin/        use case tests
+      src/test/kotlin/        use case tests, and NotesContract run against each adapter
     auth/                     if you chose sign in: RegisterUser, SignIn, Users, PasswordHasher
   frontend/
     package.json

@@ -317,10 +317,13 @@ const createdFiles = computed(() => {
         const app = kotlin('app', form.package, '');
         const appTest = kotlin('app', form.package, '', true);
         files.push('app/build.gradle.kts', `${app}/Application.kt`, `${app}/Wiring.kt`, `${appTest}/ApplicationTest.kt`, `${appTest}/ArchitectureTest.kt`);
-        files.push('kernel/build.gradle.kts', `${kotlin('kernel', `${form.package}.kernel`, '')}/DomainException.kt`);
+        const kernel = kotlin('kernel', `${form.package}.kernel`, '');
+        files.push('kernel/build.gradle.kts', `${kernel}/DomainException.kt`);
+        if (on('auth')) files.push(`${kernel}/UserId.kt`);
         const platform = kotlin('platform', `${form.package}.platform`, '');
-        files.push('platform/build.gradle.kts', `${platform}/Env.kt`, `${platform}/Errors.kt`);
+        files.push('platform/build.gradle.kts', `${platform}/Env.kt`, `${platform}/Settings.kt`, `${platform}/Errors.kt`);
         if (on('database')) files.push(`${platform}/Database.kt`);
+        if (on('auth')) files.push(`${platform}/Sessions.kt`);
         for (const feature of featureNames.value) {
             const module = `features/${feature}`;
             const base = `${form.package}.${feature}`;
@@ -333,6 +336,9 @@ const createdFiles = computed(() => {
             files.push(`${kotlin(module, base, 'adapters.web')}/${aggregate}Routes.kt`, `${persistence}/InMemory${port}.kt`);
             if (on('database')) files.push(`${persistence}/Exposed${port}.kt`);
             files.push(`${kotlin(module, base, 'application', true)}/Create${aggregate}Test.kt`);
+            const contracts = kotlin(module, base, 'adapters.persistence', true);
+            files.push(`${contracts}/${port}Contract.kt`, `${contracts}/InMemory${port}Test.kt`);
+            if (on('database')) files.push(`${contracts}/Exposed${port}Test.kt`);
             files.push(`frontend/src/routes/${feature}/+page.svelte`);
         }
         if (on('auth')) {
@@ -346,6 +352,9 @@ const createdFiles = computed(() => {
             files.push(`${persistence}/InMemoryUsers.kt`);
             if (on('database')) files.push(`${persistence}/ExposedUsers.kt`);
             files.push(`${kotlin(module, base, 'application', true)}/SignInTest.kt`);
+            const contracts = kotlin(module, base, 'adapters.persistence', true);
+            files.push(`${contracts}/UsersContract.kt`, `${contracts}/InMemoryUsersTest.kt`);
+            if (on('database')) files.push(`${contracts}/ExposedUsersTest.kt`);
         }
     } else {
         const source = flat ? 'src/main/kotlin' : `src/main/kotlin/${form.package.replace(/\./g, '/')}`;

@@ -24,14 +24,15 @@ shop/
   app/                        the only starter
     Application.kt            main(), install(Svelte), each feature's routes
     Wiring.kt                 an adapter for every port, and the use cases
-  kernel/                     DomainException, no dependencies
-  platform/                   Env.kt, Errors.kt, Database.kt
+  kernel/                     DomainException and, with --auth, UserId. No dependencies
+  platform/                   Settings.kt, Errors.kt, Database.kt and, with --auth, Sessions.kt
   features/
     catalog/
-      domain/                 Product and its rules
+      domain/                 Product, ProductName and their rules
       application/            the Products port, CreateProduct and ListProducts
       adapters/web/           ProductRoutes.kt with its DTOs
       adapters/persistence/   InMemoryProducts and ExposedProducts
+      src/test/kotlin/        use case tests, and ProductsContract run against both adapters
     orders/
     auth/                     with --auth: RegisterUser, SignIn, Users, PasswordHasher
   build-logic/                kotlin-conventions and ktor-routes-conventions
@@ -42,11 +43,11 @@ Every feature is one Gradle module with a package per layer. There is no `src/ma
 
 | Module or layer | Holds | May use |
 |---|---|---|
-| `kernel` | `DomainException` and other pure building blocks | Nothing |
+| `kernel` | `DomainException`, `UserId` and other pure building blocks | Nothing |
 | `domain` | Aggregates, value objects and their rules | `kernel` |
 | `application` | Use cases and the ports they need | `domain`, `kernel` |
 | `adapters` | Routes, DTOs, database code, clients for other systems | Its own feature, `platform` |
-| `platform` | Settings, error responses, the database connection | `kernel`, Ktor, Exposed |
+| `platform` | Settings, error responses, the database connection, the session | `kernel`, Ktor, Exposed |
 | `app` | `Wiring.kt` and `Application.kt` | Every module |
 
 `kernel` has no dependencies at all, so it can never pull Ktor or Exposed into the domain.
@@ -77,7 +78,63 @@ interface Products {
 }
 ```
 
-The aggregate checks its own rules and throws `DomainException` when one is broken. `platform` answers it with 422, so the domain never knows about HTTP status codes. New ids are `kotlin.uuid.Uuid`, which the convention plugin opts in to for every module.
+Values with rules of their own are value classes that check themselves when they are created, so a `Product` can never hold a blank name:
+
+```kotlin no-check
+@JvmInline
+value class ProductName(
+    val value: String,
+) {
+    init {
+        if (value.isBlank()) throw DomainException.Invalid("A product needs a name.")
+        if (value.length > MAX_LENGTH) throw DomainException.Invalid("The name of a product has at most $MAX_LENGTH characters.")
+    }
+
+    companion object {
+        const val MAX_LENGTH = 200
+    }
+}
+```
+
+`DomainException` in `kernel` is sealed, and `platform` answers each kind with its status, so the domain never knows about HTTP:
+
+| Kind | Status | Thrown when |
+|---|---|---|
+| `DomainException.Invalid` | 422 | A rule of the domain is broken |
+| `DomainException.NotFound` | 404 | The thing asked for does not exist |
+| `DomainException.Conflict` | 409 | It clashes with what exists, such as a taken username |
+| `DomainException.Forbidden` | 403 | The user may not do it |
+
+The DTO in `adapters/web` still carries `@JsonSchema` limits taken from the domain, such as `ProductName.MAX_LENGTH`, so the browser checks the same rules before it sends anything. New ids are `kotlin.uuid.Uuid`, which the convention plugin opts in to for every module.
+
+## Owners and sessions
+
+With `--auth`, every aggregate belongs to the user who created it. The routes sit in `authenticate(SESSION)`, the use cases take the `UserId`, and the port only returns what that owner has:
+
+```kotlin no-check
+authenticate(SESSION) {
+    route("/api/catalog") {
+        get {
+            call.respond(listProducts(call.userId()).map { it.toView() })
+        }
+    }
+}
+```
+
+Features must not depend on each other, so the session lives in `platform`, not in `auth`. `platform/Sessions.kt` installs the signed session cookie and offers `call.userId()`, `call.startSession(...)` and `call.endSession()`. The `auth` feature only checks passwords and starts or ends sessions. `UserId` lives in `kernel`, so every domain can name an owner.
+
+## Settings
+
+`platform/Settings.kt` reads every setting once at start with ktor-svelte's [`environment { }`](../features/runtime-config.md#environment-variables), from the environment and then the nearest `.env`. A missing or wrong variable stops the app with a table of everything to fix, and `main()` hands each module the settings it needs:
+
+```kotlin no-check
+fun main() {
+    val settings = Settings.fromEnvironment()
+    embeddedServer(Netty, port = settings.port) { module(settings) }.start(wait = true)
+}
+```
+
+`svelteGenerateTs` and `svelteVerifyTs` start the app without a `.env` in CI, and `environment { }` lets them through, so only a real start fails on a missing setting. Add a new setting to `Settings.kt`, and to `.env.example`.
 
 ## How a request flows
 
@@ -142,7 +199,7 @@ fun Application.app(wiring: Wiring) {
 }
 ```
 
-Tests call `app(Wiring.inMemory())`, so they run the whole app without a database.
+Tests call `app(Wiring.inMemory())`, so they run the whole app without a database. With `--auth`, `app` also takes the session settings, so a test can turn off secure cookies.
 
 ## Talking between features
 
@@ -185,4 +242,21 @@ Modules depend on each other through type-safe project accessors and on librarie
 
 ## Tests
 
-Use cases need neither Ktor nor a database, so their tests use the in-memory adapters, as `CreateNoteTest` shows. `ApplicationTest` drives the whole app with Ktor's `testApplication`. Test the app with the frontend as in [Checks and tooling](checks-and-tooling.md).
+Use cases need neither Ktor nor a database, so their tests use the in-memory adapters, as `CreateNoteTest` shows. `ApplicationTest` drives the whole app with Ktor's `testApplication`.
+
+Every adapter of a port must behave the same, so the tests for a port are written once, as an abstract contract, and run against each adapter:
+
+```kotlin no-check
+abstract class ProductsContract {
+    protected abstract fun empty(): Products
+
+    @Test
+    fun `an added product comes back`() = runBlocking { ... }
+}
+
+class InMemoryProductsTest : ProductsContract() {
+    override fun empty(): Products = InMemoryProducts()
+}
+```
+
+With Postgres, `ExposedProductsTest` runs the same contract against a real database in [Testcontainers](https://testcontainers.com). It is skipped when Docker is not running, so `./gradlew check` still works without it. Test the app with the frontend as in [Checks and tooling](checks-and-tooling.md).

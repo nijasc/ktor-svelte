@@ -184,12 +184,15 @@ jobs:
           cd "$RUNNER_TEMP"
           java "$repository/scripts/Setup.java" "--local-build=$repository" --yes --name=hexagon --features=catalog,orders --aggregate-catalog=Product --database --auth --release-please --no-live-templates --no-git
           cd hexagon
+          if [ "$RUNNER_OS" = "Windows" ]; then export DOCKER_HOST=tcp://127.0.0.1:1; fi
           ./gradlew check buildFatJar svelteCheck
           ./gradlew svelteRun --script=lint
           test -f app/build/libs/hexagon-all.jar
           test ! -e src
           test -f features/catalog/src/main/kotlin/application/CreateProduct.kt
           test -f features/auth/src/main/kotlin/application/SignIn.kt
+          test -f features/catalog/src/test/kotlin/adapters/persistence/ProductsContract.kt
+          test -f platform/src/main/kotlin/Sessions.kt
           test -f frontend/src/routes/catalog/+page.svelte
           test -f .idea/modules/frontend.iml
           grep -q '"/api/catalog"' frontend/src/lib/api/openapi.json
@@ -210,6 +213,7 @@ jobs:
           cd "$RUNNER_TEMP"
           java "$repository/scripts/Setup.java" "--local-build=$repository" --yes --name=railway --railway --deploy-on=branch --database --auth --no-live-templates --no-git
           cd railway
+          if [ "$RUNNER_OS" = "Windows" ]; then export DOCKER_HOST=tcp://127.0.0.1:1; fi
           ./gradlew check buildFatJar
           test -f Dockerfile
           test -f package.json
