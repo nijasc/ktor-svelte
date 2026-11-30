@@ -28,18 +28,24 @@ shop/
   platform/                   Settings.kt, Errors.kt, Database.kt and, with --auth, Sessions.kt
   features/
     catalog/
-      domain/                 Product, ProductName and their rules
-      application/            the Products port, CreateProduct and ListProducts
-      adapters/web/           ProductRoutes.kt with its DTOs
-      adapters/persistence/   InMemoryProducts and ExposedProducts
-      src/test/kotlin/        use case tests, and ProductsContract run against both adapters
-    orders/
-    auth/                     with --auth: RegisterUser, SignIn, Users, PasswordHasher
+      domain/                 module: Product, ProductName and their rules
+      application/            module: the Products port, CreateProduct and ListProducts, and their tests
+      adapters/               module: ProductRoutes.kt with its DTOs in web, InMemoryProducts and
+                              ExposedProducts in persistence, and ProductsContract run against both
+    orders/                   domain, application and adapters modules
+    auth/                     with --auth: domain, application and adapters modules
   build-logic/                kotlin-conventions and ktor-routes-conventions
   frontend/                   with a page per feature, such as /catalog
 ```
 
-Every feature is one Gradle module with a package per layer. There is no `src/main/kotlin` in the project root: `app` is the only module that starts anything.
+Every feature is three Gradle modules, `:features:catalog:domain`, `:features:catalog:application` and `:features:catalog:adapters`, and each one only has the module below it on its classpath. Gradle enforces the layers: `domain` has no Ktor and no Exposed, so an `io.ktor` import there does not compile, and `application` cannot see an adapter. There is no `src/main/kotlin` in the project root: `app` is the only module that starts anything.
+
+| Module | Depends on |
+|---|---|
+| `features:catalog:domain` | `kernel` |
+| `features:catalog:application` | `features:catalog:domain`, and in its tests `features:catalog:adapters` for the in-memory adapter |
+| `features:catalog:adapters` | `features:catalog:application`, `platform` |
+| `app` | every feature's `adapters` |
 
 | Module or layer | Holds | May use |
 |---|---|---|
@@ -216,7 +222,7 @@ Features never depend on each other. When orders needs a product name, give orde
 
 ## The TypeScript client sees every module
 
-`generateTs` builds the client from Ktor's OpenAPI model, and the request and response types come from Ktor's compiler plugin. That plugin normally comes with the Ktor Gradle plugin, which also adds the `application` plugin and a fat JAR to whatever module applies it. So feature modules apply `ktor-routes-conventions` from `build-logic` instead. It adds only the compiler plugin, with the same OpenAPI options as the app:
+`generateTs` builds the client from Ktor's OpenAPI model, and the request and response types come from Ktor's compiler plugin. That plugin normally comes with the Ktor Gradle plugin, which also adds the `application` plugin and a fat JAR to whatever module applies it. So `adapters` modules apply `ktor-routes-conventions` from `build-logic` instead. It adds only the compiler plugin, with the same OpenAPI options as the app:
 
 ```kotlin no-check
 plugins {
@@ -224,6 +230,7 @@ plugins {
 }
 
 dependencies {
+    api(projects.features.catalog.application)
     api(projects.platform)
 }
 ```
@@ -232,9 +239,9 @@ Put a route in a module without it, and its request and response types are missi
 
 ## Add a feature
 
-1. Copy `features/notes` to `features/billing`, and rename the package and the classes.
-2. Add `":features:billing"` to `include(...)` in `settings.gradle.kts`.
-3. Add `implementation(projects.features.billing)` to `app/build.gradle.kts`.
+1. Copy `features/notes` with its three modules to `features/billing`, and rename the packages, the classes and the `projects.features.notes` accessors in the three build files.
+2. Add `include(":features:billing:domain", ":features:billing:application", ":features:billing:adapters")` to `settings.gradle.kts`.
+3. Add `implementation(projects.features.billing.adapters)` to `app/build.gradle.kts`.
 4. Build its use cases in `Wiring.kt` and add its routes in `Application.kt`.
 5. Add a page in `frontend/src/routes/billing`.
 
