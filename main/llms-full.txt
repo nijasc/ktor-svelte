@@ -10768,7 +10768,8 @@ Open `http://localhost:8080/_ktor-svelte/dev`, or click **Dashboard** in the hea
 | Cookies | What this browser sends, as the server reads it, with **Clear** per cookie or for all |
 | Tools | Clear site data, collect garbage, clear the caught emails or the cookies, and copy the versions and settings as text for a bug report |
 
-- Each section says how to turn its feature on when it is off, with the line to add.
+- Each section says how to turn its feature on when it is off, with the line to add and a button that copies it.
+- It follows the light or dark setting of the system. The theme menu in its header picks light or dark for this browser instead.
 - Only the section you look at is loaded and refreshed. While the tab is hidden, it stops refreshing and closes its live connections.
 - It exists under the same rules as the panel: only while ktor-svelte proxies to Vite with `dev { panel = true }`, and only for this machine unless `dev { allowRemote = true }`. It is served by the Ktor app itself, so it also works when the SvelteKit app does not build.
 - **Replay** in the dashboard repeats GET calls only. It did not see the body of other calls; replay those from the panel of the page that made them.
