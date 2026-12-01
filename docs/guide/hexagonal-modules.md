@@ -14,7 +14,7 @@ curl -fsSL https://raw.githubusercontent.com/nijasc/ktor-svelte/main/scripts/set
 |---|---|---|
 | Layout | `--architecture` | `features`, or `layers` for [five modules](#layers-for-mid-sized-apps) |
 | Features | `--features` | none |
-| Main aggregate of each feature | `--aggregate-<feature>` | The name without a trailing `s`, capitalized |
+| Main aggregate of each feature, only as a flag | `--aggregate-<feature>` | The name without a trailing `s`, capitalized |
 
 Without features, you get the modules with their shared code, the `ApplicationTest` and the `ArchitectureTest`, ready for your first feature. `--architecture=single` keeps the whole backend in one module instead. The older `--hexagonal` and `--no-hexagonal` flags still work.
 
@@ -111,6 +111,8 @@ value class ProductName(
 | `DomainException.NotFound` | 404 | The thing asked for does not exist |
 | `DomainException.Conflict` | 409 | It clashes with what exists, such as a taken username |
 | `DomainException.Forbidden` | 403 | The user may not do it |
+
+A path under `/api` that no route answers gets the same JSON problem with 404, so the frontend always reads an error the same way.
 
 The DTO in `adapters/web` still carries `@JsonSchema` limits taken from the domain, such as `ProductName.MAX_LENGTH`, so the browser checks the same rules before it sends anything. New ids are `kotlin.uuid.Uuid`, which the convention plugin opts in to for every module.
 
@@ -280,7 +282,7 @@ shop/
 
 `api` never sees `infrastructure`, so a route cannot reach the database past a use case, and Gradle stops it at compile time. Only `bootstrap` sees both and plugs an adapter into every port. The ports live in `domain`, next to the entities they speak about, so `infrastructure` implements them without knowing the use cases.
 
-Features are packages, not modules: `catalog` is a package in `domain`, `app`, `api` and `infrastructure`. To add one, add a package of its name to each module, build its use cases in `Wiring.kt` and add its routes in `Application.kt`. `bootstrap/src/test/kotlin/ArchitectureTest.kt` checks with Konsist that each layer uses only the layers below it, that `domain` and `app` import no framework, that `api` never touches Exposed, and that no feature package imports another.
+Features are packages, not modules: `catalog` is a package in `domain`, `app`, `api` and `infrastructure`. To add one, add a package of its name to each module, build its use cases in `Wiring.kt` and add its routes in `Application.kt`. `bootstrap/src/test/kotlin/ArchitectureTest.kt` checks with Konsist that each layer uses only the layers below it, that `domain` and `app` import no framework, that `api` never touches Exposed, that `infrastructure` uses no kotlinx.serialization and no Ktor outside `Database.kt`, and that no feature package imports another.
 
 Everything else on this page holds for layers too: use cases, ports, `DomainException`, settings, owners and contract tests work the same, only in other modules.
 
