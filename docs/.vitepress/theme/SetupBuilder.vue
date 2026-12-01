@@ -8,13 +8,20 @@ const packageName = /^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*$/;
 const localeList = /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*(,[a-z]{2,3}(-[A-Za-z0-9]{2,8})*)*$/;
 const featureList = /^[a-z][a-z0-9]*(,[a-z][a-z0-9]*)*$/;
 const aggregateName = /^[A-Z][A-Za-z0-9]*$/;
+const releaseVersion = /^(main|\d+\.\d+\.\d+(-[A-Za-z0-9.]+)?)$/;
 const reservedFeatures = ['app', 'auth', 'build', 'features', 'frontend', 'gradle', 'platform', 'src'];
+const reservedLayerFeatures = ['api', 'app', 'auth', 'bootstrap', 'domain', 'infrastructure'];
+const featureModules = ['app', 'features', 'kernel', 'platform'];
+const layerModules = ['bootstrap', 'api', 'app', 'infrastructure', 'domain'];
+const architectures = ['features', 'layers', 'single'] as const;
+type Architecture = (typeof architectures)[number];
 const licenses = ['none', 'MIT', 'Apache-2.0', 'BSD-3-Clause', 'MPL-2.0', 'GPL-3.0', 'AGPL-3.0'];
 
 const form = reactive({
     name: 'my-app',
     package: 'com.example.app',
     packageManager: 'auto',
+    version: '',
     license: 'none',
     licenseHolder: '',
     generateTs: true,
@@ -28,8 +35,8 @@ const form = reactive({
     database: false,
     flyway: true,
     exposedTime: true,
-    hexagonal: true,
-    features: 'notes',
+    architecture: 'features' as Architecture,
+    features: '',
     conventions: false,
     ideaExt: true,
     docker: true,
@@ -43,7 +50,8 @@ const form = reactive({
     deployBranch: 'production',
     git: true,
     liveTemplates: true,
-    openIdea: false
+    openIdea: false,
+    dryRun: false
 });
 
 const aggregates = reactive<Record<string, string>>({});
@@ -84,7 +92,8 @@ const workflowToggles: Toggle[] = [
     { key: 'agents', flag: 'agents', label: 'Agentic usage', hint: 'AGENTS.md, CLAUDE.md and agent permissions, written for this project' },
     { key: 'git', flag: 'git', label: 'Git repository', hint: 'Runs git init' },
     { key: 'liveTemplates', flag: 'live-templates', label: 'Live templates', hint: 'ksget, ksapi and more in IntelliJ and WebStorm' },
-    { key: 'openIdea', flag: 'open-idea', label: 'Open in IntelliJ', hint: 'Opens the project when it is ready' }
+    { key: 'openIdea', flag: 'open-idea', label: 'Open in IntelliJ', hint: 'Opens the project when it is ready' },
+    { key: 'dryRun', flag: 'dry-run', label: 'Dry run', hint: 'Lists the files and steps without writing anything' }
 ];
 
 const fallbacks: Record<ToggleKey, () => boolean> = {
@@ -97,7 +106,6 @@ const fallbacks: Record<ToggleKey, () => boolean> = {
     database: () => false,
     flyway: () => true,
     exposedTime: () => true,
-    hexagonal: () => true,
     conventions: () => false,
     ideaExt: () => true,
     docker: () => true,
@@ -109,10 +117,13 @@ const fallbacks: Record<ToggleKey, () => boolean> = {
     railway: () => false,
     git: () => true,
     liveTemplates: () => true,
-    openIdea: () => false
+    openIdea: () => false,
+    dryRun: () => false
 };
 
 const releasePleaseOn = computed(() => form.githubActions && form.releasePlease);
+const modular = computed(() => form.architecture !== 'single');
+const layered = computed(() => form.architecture === 'layers');
 const touched = new Set<ToggleKey>();
 
 watch(releasePleaseOn, (on) => {
@@ -123,7 +134,7 @@ function disabled(key: ToggleKey): string | null {
     if (key === 'tailwind' && form.daisy) return 'Included with DaisyUI';
     if ((key === 'flyway' || key === 'exposedTime') && !form.database) return 'Needs Postgres';
     if (key === 'releasePlease' && !form.githubActions) return 'Needs GitHub Actions';
-    if (key === 'conventions' && form.hexagonal) return 'Always on with hexagonal modules';
+    if (key === 'conventions' && modular.value) return 'Always on with feature or layer modules';
     if (key === 'docker' && form.railway) return 'Railway builds the Dockerfile';
     return null;
 }
@@ -144,13 +155,14 @@ function set(key: ToggleKey, event: Event) {
 
 function checked(key: ToggleKey): boolean {
     if (key === 'tailwind' && form.daisy) return true;
-    if (key === 'conventions' && form.hexagonal) return true;
+    if (key === 'conventions' && modular.value) return true;
     if (key === 'docker' && form.railway) return true;
     if (disabled(key)) return false;
     return form[key];
 }
 
-const featureNames = computed(() => (featureList.test(form.features) ? form.features.split(',') : []));
+const noFeatures = computed(() => form.features === '' || form.features === 'none');
+const featureNames = computed(() => (!noFeatures.value && featureList.test(form.features) ? form.features.split(',') : []));
 
 function defaultAggregate(feature: string): string {
     const singular = feature.length > 3 && feature.endsWith('s') && !feature.endsWith('ss') ? feature.slice(0, -1) : feature;
@@ -173,21 +185,22 @@ const step = ref(0);
 const stepErrors = computed<string[][]>(() => {
     const project: string[] = [];
     if (!projectName.test(form.name)) project.push('The project name may use letters, digits, dashes and underscores, and starts with a letter.');
-    else if (form.hexagonal && ['app', 'features', 'kernel', 'platform'].includes(form.name.toLowerCase().replace(/[-_]/g, ''))) {
-        project.push(`With hexagonal modules the project cannot be called ${form.name}, because it has a module of that name.`);
+    else if (modular.value && (layered.value ? layerModules : featureModules).includes(form.name.toLowerCase().replace(/[-_]/g, ''))) {
+        project.push(`With ${layered.value ? 'layer' : 'feature'} modules the project cannot be called ${form.name}, because it has a module of that name.`);
     }
     if (!packageName.test(form.package)) project.push('Use a Kotlin package such as com.example.app.');
+    if (form.version && !releaseVersion.test(form.version)) project.push('Leave the ktor-svelte version empty for the latest release, or use main or a release such as 1.2.3.');
     if (form.license !== 'none' && /[[\]]/.test(form.licenseHolder)) project.push('The copyright holder cannot contain square brackets.');
     const frontend: string[] = [];
     if (form.i18n && !localeList.test(form.locales)) frontend.push('Use language tags such as en,de,pt-BR, the default first.');
     const architecture: string[] = [];
-    if (form.hexagonal) {
+    if (modular.value && !noFeatures.value) {
         if (!featureList.test(form.features)) {
-            architecture.push('Write the features in lowercase letters and digits, separated by commas, such as catalog,orders.');
+            architecture.push('Write the features in lowercase letters and digits, separated by commas, such as catalog,orders, or leave it empty for none.');
         } else {
             const names = featureNames.value;
             if (new Set(names).size !== names.length) architecture.push('Each feature needs its own name.');
-            const reserved = names.filter((name) => reservedFeatures.includes(name));
+            const reserved = names.filter((name) => (layered.value ? reservedLayerFeatures : reservedFeatures).includes(name));
             if (reserved.length) architecture.push(`A feature cannot be called ${reserved.join(' or ')}.`);
             if (reserved.includes('auth')) architecture.push('Sign in is its own feature when you add it.');
             const chosen = names.map(aggregateOf);
@@ -216,6 +229,7 @@ const flags = computed(() => {
     const result = ['--yes', `--name=${form.name}`];
     if (form.package !== 'com.example.app') result.push(`--package=${form.package}`);
     if (form.packageManager !== 'auto') result.push(`--package-manager=${form.packageManager}`);
+    if (form.version) result.push(`--version=${form.version}`);
     if (form.license !== 'none') {
         result.push(`--license=${form.license}`);
         if (form.licenseHolder) result.push(`--license-holder=${form.licenseHolder}`);
@@ -231,14 +245,13 @@ const flags = computed(() => {
         if (form.localeStrategy !== 'Cookie') result.push(`--locale-strategy=${form.localeStrategy}`);
     }
     backendToggles.forEach(add);
-    if (form.hexagonal) {
-        if (form.features !== 'notes') result.push(`--features=${form.features}`);
+    if (form.architecture !== 'features') result.push(`--architecture=${form.architecture}`);
+    if (modular.value && featureNames.value.length) {
+        result.push(`--features=${form.features}`);
         for (const feature of featureNames.value) {
             const aggregate = aggregateOf(feature);
             if (aggregate !== defaultAggregate(feature)) result.push(`--aggregate-${feature}=${aggregate}`);
         }
-    } else {
-        result.push('--no-hexagonal');
     }
     architectureToggles.forEach(add);
     workflowToggles.forEach(add);
@@ -253,14 +266,21 @@ const summary = computed(() => {
     const items: string[] = [];
     const on = (key: ToggleKey) => checked(key);
     items.push(`${form.name}, package ${form.package}, ${form.packageManager === 'auto' ? 'first package manager found' : form.packageManager}`);
+    items.push(form.version === 'main' ? 'ktor-svelte from the main branch snapshot' : `ktor-svelte ${form.version || 'latest release'}`);
     items.push(form.license === 'none' ? 'No license, all rights reserved' : `${form.license} license${form.licenseHolder ? `, copyright ${form.licenseHolder}` : ''}`);
     const frontend = frontendToggles.filter((toggle) => on(toggle.key)).map((toggle) => toggle.label);
     items.push(`Frontend: ${frontend.length ? frontend.join(', ') : 'plain SvelteKit'}${form.i18n ? ` (${form.locales}, by ${form.localeStrategy === 'Cookie' ? 'cookie' : 'URL prefix'})` : ''}`);
     const backend = backendToggles.filter((toggle) => on(toggle.key)).map((toggle) => toggle.label);
     items.push(`Backend: ${backend.length ? backend.join(', ') : 'Ktor with JSON and typed errors'}`);
-    if (form.hexagonal) {
-        const features = featureNames.value.map((feature) => `${feature} (${aggregateOf(feature)})`).join(', ');
-        items.push(`Hexagonal feature modules: ${features}${form.auth ? ', auth' : ''}, each split into domain, application and adapters modules, with app, kernel, platform and a convention plugin in build-logic`);
+    const features = [...featureNames.value.map((feature) => `${feature} (${aggregateOf(feature)})`), ...(form.auth ? ['auth'] : [])].join(', ');
+    if (form.architecture === 'features') {
+        items.push(
+            features
+                ? `Hexagonal feature modules: ${features}, each split into domain, application and adapters modules, with app, kernel, platform and a convention plugin in build-logic`
+                : 'Hexagonal modules app, kernel and platform with a convention plugin in build-logic, and no features yet'
+        );
+    } else if (form.architecture === 'layers') {
+        items.push(`Layer modules bootstrap, api, app, infrastructure and domain with a convention plugin in build-logic, ${features ? `and a package per feature: ${features}` : 'and no features yet'}`);
     } else {
         items.push(`One module${form.conventions ? ', with a convention plugin in build-logic' : ''}`);
     }
@@ -309,14 +329,53 @@ const createdFiles = computed(() => {
     ];
     const on = (key: ToggleKey) => checked(key);
     const flat = on('ideaExt');
-    const resources = form.hexagonal ? 'app/src/main/resources' : 'src/main/resources';
+    const starter = layered.value ? 'bootstrap' : 'app';
+    const resources = modular.value ? `${starter}/src/main/resources` : 'src/main/resources';
     files.push(`${resources}/logback.xml`);
-    if (form.hexagonal) {
-        const kotlin = (module: string, modulePackage: string, layer: string, test = false) => {
-            const relative = flat ? layer : [modulePackage, layer].filter((part) => part !== '').join('.');
-            const root = `${module}/src/${test ? 'test' : 'main'}/kotlin`;
-            return relative ? `${root}/${relative.replace(/\./g, '/')}` : root;
-        };
+    const kotlin = (module: string, modulePackage: string, layer: string, test = false) => {
+        const relative = flat ? layer : [modulePackage, layer].filter((part) => part !== '').join('.');
+        const root = `${module}/src/${test ? 'test' : 'main'}/kotlin`;
+        return relative ? `${root}/${relative.replace(/\./g, '/')}` : root;
+    };
+    if (layered.value) {
+        const inLayer = (module: string, feature = '', test = false) => kotlin(module, `${form.package}.${module}`, feature, test);
+        files.push(...layerModules.map((module) => `${module}/build.gradle.kts`));
+        const app = kotlin(starter, form.package, '');
+        const appTest = kotlin(starter, form.package, '', true);
+        files.push(`${app}/Application.kt`, `${app}/Wiring.kt`, `${app}/Env.kt`, `${app}/Settings.kt`, `${appTest}/ApplicationTest.kt`, `${appTest}/ArchitectureTest.kt`);
+        files.push(`${inLayer('domain')}/DomainException.kt`);
+        if (on('auth')) files.push(`${inLayer('domain')}/UserId.kt`);
+        files.push(`${inLayer('api')}/Errors.kt`);
+        if (on('auth')) files.push(`${inLayer('api')}/Sessions.kt`);
+        if (on('database')) files.push(`${inLayer('infrastructure')}/Database.kt`);
+        for (const feature of featureNames.value) {
+            const aggregate = aggregateOf(feature);
+            const port = plural(aggregate);
+            const domain = inLayer('domain', feature);
+            const useCases = inLayer('app', feature);
+            const infrastructure = inLayer('infrastructure', feature);
+            const contracts = inLayer('infrastructure', feature, true);
+            files.push(`${domain}/${aggregate}.kt`, `${domain}/${port}.kt`, `${useCases}/Create${aggregate}.kt`, `${useCases}/List${port}.kt`);
+            files.push(`${inLayer('api', feature)}/${aggregate}Routes.kt`, `${infrastructure}/InMemory${port}.kt`);
+            if (on('database')) files.push(`${infrastructure}/Exposed${port}.kt`);
+            files.push(`${inLayer('app', feature, true)}/Create${aggregate}Test.kt`);
+            files.push(`${contracts}/${port}Contract.kt`, `${contracts}/InMemory${port}Test.kt`);
+            if (on('database')) files.push(`${contracts}/Exposed${port}Test.kt`);
+            files.push(`frontend/src/routes/${feature}/+page.svelte`);
+        }
+        if (on('auth')) {
+            const domain = inLayer('domain', 'auth');
+            const useCases = inLayer('app', 'auth');
+            const infrastructure = inLayer('infrastructure', 'auth');
+            const contracts = inLayer('infrastructure', 'auth', true);
+            files.push(`${domain}/User.kt`, `${domain}/Users.kt`, `${domain}/PasswordHasher.kt`, `${useCases}/RegisterUser.kt`, `${useCases}/SignIn.kt`);
+            files.push(`${inLayer('api', 'auth')}/AuthRoutes.kt`, `${infrastructure}/Pbkdf2PasswordHasher.kt`, `${infrastructure}/InMemoryUsers.kt`);
+            if (on('database')) files.push(`${infrastructure}/ExposedUsers.kt`);
+            files.push(`${inLayer('app', 'auth', true)}/SignInTest.kt`);
+            files.push(`${contracts}/UsersContract.kt`, `${contracts}/InMemoryUsersTest.kt`);
+            if (on('database')) files.push(`${contracts}/ExposedUsersTest.kt`);
+        }
+    } else if (modular.value) {
         const layer = (feature: string, base: string, name: string, test = false) => {
             const [module, ...rest] = name.split('.');
             return kotlin(`${feature}/${module}`, `${base}.${module}`, rest.join('.'), test);
@@ -373,7 +432,7 @@ const createdFiles = computed(() => {
     if (on('auth')) files.push('frontend/src/lib/auth.ts', 'frontend/src/routes/login/+page.svelte', 'frontend/src/routes/account/+page.svelte');
     if (on('database')) files.push('compose.yaml');
     if (on('auth') || on('database')) files.push('.env');
-    if (on('flyway')) files.push(`${resources}/db/migration/V1__create_tables.sql`);
+    if (on('flyway') && (!modular.value || featureNames.value.length || on('auth'))) files.push(`${resources}/db/migration/V1__create_tables.sql`);
     if (on('agents')) files.push('AGENTS.md', 'CLAUDE.md', '.claude/settings.json');
     if (on('generateTs')) files.push('frontend/src/lib/api/');
     if (on('i18n') && localeList.test(form.locales)) form.locales.split(',').forEach((locale) => files.push(`frontend/messages/${locale}.json`));
@@ -385,38 +444,92 @@ const createdFiles = computed(() => {
     if (on('dependabot')) files.push('.github/dependabot.yml');
     if (on('conventions')) {
         files.push('build-logic/settings.gradle.kts', 'build-logic/build.gradle.kts', 'build-logic/src/main/kotlin/kotlin-conventions.gradle.kts');
-        if (form.hexagonal) files.push('build-logic/src/main/kotlin/ktor-routes-conventions.gradle.kts');
+        if (modular.value) files.push('build-logic/src/main/kotlin/ktor-routes-conventions.gradle.kts');
     }
     return files;
 });
 
-type TreeNode = { children: Map<string, TreeNode>; file: boolean };
+type TreeNode = { name: string; path: string; folder: boolean; children: Map<string, TreeNode> };
+type TreeRow = { name: string; path: string; folder: boolean; expandable: boolean; depth: number };
 
-const treeText = computed(() => {
-    const root: TreeNode = { children: new Map(), file: false };
-    for (const path of createdFiles.value) {
-        const parts = path.split('/').filter((part) => part !== '');
+const tree = computed(() => {
+    const root: TreeNode = { name: '', path: '', folder: true, children: new Map() };
+    for (const file of createdFiles.value) {
+        const parts = file.split('/').filter((part) => part !== '');
         let node = root;
         parts.forEach((part, index) => {
-            const last = index === parts.length - 1;
-            if (!node.children.has(part)) node.children.set(part, { children: new Map(), file: last && !path.endsWith('/') });
+            const folder = index < parts.length - 1 || file.endsWith('/');
+            if (!node.children.has(part)) node.children.set(part, { name: part, path: parts.slice(0, index + 1).join('/'), folder, children: new Map() });
             node = node.children.get(part) as TreeNode;
         });
     }
-    const lines: string[] = [`${form.name}/`];
-    const walk = (node: TreeNode, depth: number) => {
-        const entries = [...node.children.entries()].sort(([a, left], [b, right]) => {
-            if (left.file !== right.file) return left.file ? 1 : -1;
-            return a.localeCompare(b);
-        });
-        for (const [name, child] of entries) {
-            lines.push(`${'  '.repeat(depth)}${name}${child.file ? '' : '/'}`);
-            walk(child, depth + 1);
+    return root;
+});
+
+function sortedChildren(node: TreeNode): TreeNode[] {
+    return [...node.children.values()].sort((left, right) => {
+        if (left.folder !== right.folder) return left.folder ? -1 : 1;
+        return left.name.localeCompare(right.name);
+    });
+}
+
+const allTreePaths = computed(() => {
+    const paths: string[] = [];
+    const walk = (node: TreeNode) => {
+        for (const child of node.children.values()) {
+            paths.push(child.path);
+            walk(child);
         }
     };
-    walk(root, 1);
-    return lines.join('\n');
+    walk(tree.value);
+    return paths;
 });
+
+const folderOverrides = reactive(new Map<string, boolean>());
+
+function collapsedByDefault(path: string): boolean {
+    return /^(frontend|gradle)\/[^/]+$/.test(path);
+}
+
+function isCollapsed(path: string): boolean {
+    return folderOverrides.get(path) ?? collapsedByDefault(path);
+}
+
+function toggleFolder(path: string) {
+    folderOverrides.set(path, !isCollapsed(path));
+}
+
+const treeRows = computed(() => {
+    const rows: TreeRow[] = [];
+    const walk = (node: TreeNode, depth: number) => {
+        for (const child of sortedChildren(node)) {
+            const expandable = child.folder && child.children.size > 0;
+            rows.push({ name: child.name, path: child.path, folder: child.folder, expandable, depth });
+            if (expandable && !isCollapsed(child.path)) walk(child, depth + 1);
+        }
+    };
+    walk(tree.value, 0);
+    return rows;
+});
+
+const freshPaths = ref(new Set<string>());
+let freshTimer: ReturnType<typeof setTimeout> | undefined;
+
+watch(allTreePaths, (current, previous) => {
+    const before = new Set(previous);
+    const added = current.filter((path) => !before.has(path));
+    if (!added.length) return;
+    freshPaths.value = new Set(added);
+    clearTimeout(freshTimer);
+    freshTimer = setTimeout(() => (freshPaths.value = new Set()), 1600);
+});
+
+function isFresh(row: TreeRow): boolean {
+    if (freshPaths.value.has(row.path)) return true;
+    return row.expandable && isCollapsed(row.path) && [...freshPaths.value].some((path) => path.startsWith(`${row.path}/`));
+}
+
+const structureOpen = ref(false);
 
 const SHARE_PARAM = 'setup';
 const DEFAULT_FLAGS = '--yes --name=my-app';
@@ -430,17 +543,21 @@ function applyFlags(list: string[]) {
         if (name === 'name') form.name = value;
         else if (name === 'package') form.package = value;
         else if (name === 'package-manager') form.packageManager = value;
+        else if (name === 'version') form.version = value;
         else if (name === 'license') form.license = value;
         else if (name === 'license-holder') form.licenseHolder = value;
         else if (name === 'locales') form.locales = value;
         else if (name === 'locale-strategy') form.localeStrategy = value;
-        else if (name === 'features') form.features = value;
+        else if (name === 'architecture') {
+            if ((architectures as readonly string[]).includes(value)) form.architecture = value as Architecture;
+        } else if (name === 'features') form.features = value === 'none' ? '' : value;
         else if (name === 'contexts') {
-            if (!list.some((item) => item.startsWith('--features='))) form.features = value;
+            if (!list.some((item) => item.startsWith('--features='))) form.features = value === 'none' ? '' : value;
         } else if (name === 'deploy-on') form.deployOn = value;
         else if (name === 'deploy-branch') form.deployBranch = value;
-        else if (name === 'hexagonal') form.hexagonal = true;
-        else if (name === 'no-hexagonal') form.hexagonal = false;
+        else if (name === 'hexagonal' || name === 'no-hexagonal') {
+            if (!list.some((item) => item.startsWith('--architecture='))) form.architecture = name === 'no-hexagonal' || value === 'false' ? 'single' : 'features';
+        }
         else if (name.startsWith('aggregate-')) aggregates[name.slice('aggregate-'.length)] = value;
         else {
             const negative = name.startsWith('no-');
@@ -528,6 +645,10 @@ async function copy(which: string, text: string) {
                         </select>
                     </label>
                     <label>
+                        <span>ktor-svelte version</span>
+                        <input v-model.trim="form.version" placeholder="latest" spellcheck="false" />
+                    </label>
+                    <label>
                         <span>License</span>
                         <select v-model="form.license">
                             <option v-for="license in licenses" :key="license" :value="license">{{ license === 'none' ? 'None, all rights reserved' : license }}</option>
@@ -579,24 +700,29 @@ async function copy(which: string, text: string) {
 
             <template v-else-if="step === 3">
                 <h3>Shape the architecture</h3>
-                <p class="lead">Keep one module, or split the backend into feature modules built as hexagons.</p>
+                <p class="lead">Keep one module, split the backend into layer modules, or into feature modules built as hexagons.</p>
                 <div class="choices">
-                    <label class="choice" :class="{ on: !form.hexagonal }">
-                        <input v-model="form.hexagonal" type="radio" :value="false" />
+                    <label class="choice" :class="{ on: form.architecture === 'single' }">
+                        <input v-model="form.architecture" type="radio" value="single" />
                         <span class="card-label">One module</span>
                         <span class="card-hint">All Kotlin code in <code>src/main/kotlin</code>. The quickest start.</span>
                     </label>
-                    <label class="choice" :class="{ on: form.hexagonal }">
-                        <input v-model="form.hexagonal" type="radio" :value="true" />
+                    <label class="choice" :class="{ on: form.architecture === 'layers' }">
+                        <input v-model="form.architecture" type="radio" value="layers" />
+                        <span class="card-label">Layer modules</span>
+                        <span class="card-hint">For mid-sized apps: <code>bootstrap</code>, <code>api</code>, <code>app</code>, <code>infrastructure</code> and <code>domain</code>, with a package per feature in each.</span>
+                    </label>
+                    <label class="choice" :class="{ on: form.architecture === 'features' }">
+                        <input v-model="form.architecture" type="radio" value="features" />
                         <span class="card-label">Hexagonal modules</span>
                         <span class="card-hint">Hexagonal feature modules: <code>app</code>, <code>kernel</code>, <code>platform</code> and <code>domain</code>, <code>application</code> and <code>adapters</code> modules per feature, with use cases, ports and adapters.</span>
                     </label>
                 </div>
-                <template v-if="form.hexagonal">
+                <template v-if="modular">
                     <div class="fields nested">
                         <label>
-                            <span>Features, comma separated</span>
-                            <input v-model.trim="form.features" spellcheck="false" />
+                            <span>Features, comma separated, or none</span>
+                            <input v-model.trim="form.features" placeholder="none" spellcheck="false" />
                         </label>
                     </div>
                     <div v-if="featureNames.length" class="fields nested">
@@ -648,10 +774,6 @@ async function copy(which: string, text: string) {
                     <ul class="summary">
                         <li v-for="item in summary" :key="item">{{ item }}</li>
                     </ul>
-                    <details class="tree">
-                        <summary>The files it creates ({{ createdFiles.length }})</summary>
-                        <pre><code>{{ treeText }}</code></pre>
-                    </details>
                     <div class="command-head share">
                         <span>A link to these answers, to share with your team</span>
                         <button type="button" @click="copy('link', shareLink)">{{ copied === 'link' ? 'Copied' : 'Copy link' }}</button>
@@ -678,6 +800,24 @@ async function copy(which: string, text: string) {
             </ul>
         </section>
 
+        <aside class="structure" :class="{ open: structureOpen }" aria-label="Project structure">
+            <button type="button" class="structure-toggle" :aria-expanded="structureOpen" aria-controls="setup-structure-tree" @click="structureOpen = !structureOpen">
+                <span class="caret" :class="{ collapsed: !structureOpen }" aria-hidden="true"></span>
+                <span>Project structure: {{ form.name }}, {{ createdFiles.length }} files</span>
+            </button>
+            <div class="structure-head">
+                <span class="structure-name">{{ form.name }}</span>, {{ createdFiles.length }} files
+            </div>
+            <ul id="setup-structure-tree" class="structure-tree">
+                <li v-for="row in treeRows" :key="row.path" :class="{ fresh: isFresh(row) }" :style="{ paddingLeft: `${row.depth * 14 + 6}px` }">
+                    <button v-if="row.expandable" type="button" class="node folder" :aria-expanded="!isCollapsed(row.path)" @click="toggleFolder(row.path)">
+                        <span class="caret" :class="{ collapsed: isCollapsed(row.path) }" aria-hidden="true"></span>{{ row.name }}/
+                    </button>
+                    <span v-else class="node" :class="row.folder ? 'folder' : 'file'">{{ row.name }}{{ row.folder ? '/' : '' }}</span>
+                </li>
+            </ul>
+        </aside>
+
         <div class="nav">
             <button type="button" class="secondary" :disabled="step === 0" @click="go(step - 1)">Back</button>
             <button v-if="step < steps.length - 2" type="button" class="link" @click="go(steps.length - 1)">Skip to the command</button>
@@ -695,10 +835,177 @@ async function copy(which: string, text: string) {
     border: 1px solid var(--vp-c-divider);
     border-radius: 12px;
     background: var(--vp-c-bg-soft);
-    overflow: hidden;
+    overflow: clip;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(220px, 34%);
+    grid-template-rows: auto 1fr auto;
+    grid-template-areas:
+        'stepper stepper'
+        'panel structure'
+        'nav structure';
+}
+
+.structure {
+    grid-area: structure;
+    align-self: start;
+    position: sticky;
+    top: calc(var(--vp-nav-height, 64px) + 16px);
+    max-height: calc(100vh - var(--vp-nav-height, 64px) - 32px);
+    overflow: auto;
+    border-left: 1px solid var(--vp-c-divider);
+    background: var(--vp-c-bg);
+    font-family: var(--vp-font-family-mono);
+    font-size: 12px;
+}
+
+.structure-head {
+    position: sticky;
+    top: 0;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--vp-c-divider);
+    background: var(--vp-c-bg);
+    color: var(--vp-c-text-2);
+}
+
+.structure-name {
+    color: var(--vp-c-text-1);
+    font-weight: 600;
+}
+
+.structure-toggle {
+    display: none;
+    align-items: center;
+    width: 100%;
+    padding: 10px 12px;
+    border: 0;
+    background: transparent;
+    color: var(--vp-c-text-1);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.structure-tree {
+    margin: 0;
+    padding: 6px 0 10px;
+    list-style: none;
+}
+
+.structure-tree li {
+    margin: 0;
+    padding-right: 12px;
+    line-height: 1.7;
+    white-space: nowrap;
+}
+
+.structure-tree li.fresh {
+    animation: structure-fresh 1.6s ease-out;
+}
+
+@keyframes structure-fresh {
+    from {
+        background: var(--vp-c-brand-soft);
+    }
+    to {
+        background: transparent;
+    }
+}
+
+.node {
+    color: var(--vp-c-text-2);
+}
+
+span.node {
+    margin-left: 13px;
+}
+
+.node.folder {
+    color: var(--vp-c-text-1);
+}
+
+button.node {
+    display: inline-flex;
+    align-items: center;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    font: inherit;
+    line-height: inherit;
+    cursor: pointer;
+}
+
+button.node:hover {
+    color: var(--vp-c-brand-1);
+}
+
+.caret {
+    display: inline-block;
+    flex: none;
+    width: 6px;
+    height: 6px;
+    margin: 0 7px 3px 0;
+    border-right: 1.5px solid currentColor;
+    border-bottom: 1.5px solid currentColor;
+    transform: rotate(45deg);
+    transition: transform 0.15s;
+}
+
+.caret.collapsed {
+    margin-bottom: 0;
+    transform: rotate(-45deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .structure-tree li.fresh {
+        animation: none;
+        background: var(--vp-c-brand-soft);
+    }
+
+    .caret {
+        transition: none;
+    }
+}
+
+@media (max-width: 959px) {
+    .setup-wizard {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: auto auto auto auto;
+        grid-template-areas:
+            'stepper'
+            'panel'
+            'structure'
+            'nav';
+    }
+
+    .structure {
+        position: static;
+        max-height: none;
+        overflow: visible;
+        border-left: 0;
+        border-top: 1px solid var(--vp-c-divider);
+    }
+
+    .structure-toggle {
+        display: flex;
+    }
+
+    .structure-head {
+        display: none;
+    }
+
+    .structure-tree {
+        max-height: 60vh;
+        overflow: auto;
+        border-top: 1px solid var(--vp-c-divider);
+    }
+
+    .structure:not(.open) .structure-tree {
+        display: none;
+    }
 }
 
 .stepper {
+    grid-area: stepper;
     display: flex;
     gap: 4px;
     margin: 0;
@@ -765,6 +1072,8 @@ async function copy(which: string, text: string) {
 }
 
 .panel {
+    grid-area: panel;
+    min-width: 0;
     padding: 20px;
 }
 
@@ -904,21 +1213,6 @@ button:focus-visible,
     margin-top: 16px;
 }
 
-.tree {
-    margin-top: 12px;
-    font-size: 14px;
-}
-
-.tree summary {
-    cursor: pointer;
-    color: var(--vp-c-text-2);
-}
-
-.tree pre code {
-    white-space: pre;
-    word-break: normal;
-}
-
 .share {
     margin-top: 16px;
     padding-top: 12px;
@@ -960,6 +1254,8 @@ pre code {
 }
 
 .nav {
+    grid-area: nav;
+    align-self: end;
     display: flex;
     justify-content: flex-end;
     align-items: center;

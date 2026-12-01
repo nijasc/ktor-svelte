@@ -25,7 +25,7 @@ Every step shows the whole file, so you can copy it as it is. The finished, larg
 Run the setup script with the defaults, a project name, a package and one backend module:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/nijasc/ktor-svelte/main/scripts/setup.sh | sh -s -- --yes --name=notes --package=notes --no-hexagonal
+curl -fsSL https://raw.githubusercontent.com/nijasc/ktor-svelte/main/scripts/setup.sh | sh -s -- --yes --name=notes --package=notes --architecture=single
 cd notes
 ./gradlew svelteDevAll
 ```
@@ -33,14 +33,14 @@ cd notes
 On Windows:
 
 ```powershell
-powershell -c "& ([scriptblock]::Create((irm https://raw.githubusercontent.com/nijasc/ktor-svelte/main/scripts/setup.ps1))) --yes --name=notes --package=notes --no-hexagonal"
+powershell -c "& ([scriptblock]::Create((irm https://raw.githubusercontent.com/nijasc/ktor-svelte/main/scripts/setup.ps1))) --yes --name=notes --package=notes --architecture=single"
 cd notes
 gradlew.bat svelteDevAll
 ```
 
 `svelteDevAll` starts Vite, the Kotlin compiler and the app, and opens `http://localhost:8080` once everything answers. Leave it running: every step below reloads on save.
 
-`--no-hexagonal` keeps the whole backend in one module, so every step of this tutorial fits in a few files. Without it, the script splits the backend into `app`, `kernel`, `platform` and one module per feature, as [Hexagonal modules](hexagonal-modules.md) explains. Kotlin files sit directly in `src/main/kotlin`, without package folders. This is the `Application.kt` the script wrote:
+`--architecture=single` keeps the whole backend in one module, so every step of this tutorial fits in a few files. Without it, the script splits the backend into `app`, `kernel`, `platform` and one module per feature, as [Hexagonal modules](hexagonal-modules.md) explains. Kotlin files sit directly in `src/main/kotlin`, without package folders. This is the `Application.kt` the script wrote:
 
 ```kotlin no-check [src/main/kotlin/Application.kt]
 package notes

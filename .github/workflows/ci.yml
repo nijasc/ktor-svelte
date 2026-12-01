@@ -196,6 +196,23 @@ jobs:
           test -f frontend/src/routes/catalog/+page.svelte
           test -f .idea/modules/frontend.iml
           grep -q '"/api/catalog"' frontend/src/lib/api/openapi.json
+      - name: Create a layered hexagonal project and build it
+        shell: bash
+        run: |
+          repository="$PWD"
+          cd "$RUNNER_TEMP"
+          java "$repository/scripts/Setup.java" "--local-build=$repository" --yes --name=layered --architecture=layers --features=catalog,orders --aggregate-catalog=Product --database --auth --no-live-templates --no-git
+          cd layered
+          if [ "$RUNNER_OS" = "Windows" ]; then export DOCKER_HOST=tcp://127.0.0.1:1; fi
+          ./gradlew check buildFatJar svelteCheck
+          ./gradlew svelteRun --script=lint
+          test -f bootstrap/build/libs/layered-all.jar
+          test ! -e features
+          test -f app/src/main/kotlin/catalog/CreateProduct.kt
+          test -f domain/src/main/kotlin/catalog/Products.kt
+          test -f infrastructure/src/test/kotlin/catalog/ProductsContract.kt
+          test -f api/src/main/kotlin/Sessions.kt
+          grep -q '"/api/catalog"' frontend/src/lib/api/openapi.json
       - name: Create a hexagonal project with package folders and build it
         shell: bash
         run: |
