@@ -499,13 +499,26 @@ function toggleFolder(path: string) {
     folderOverrides.set(path, !isCollapsed(path));
 }
 
+function compacted(node: TreeNode): { tail: TreeNode; label: string } {
+    let tail = node;
+    let label = node.name;
+    while (tail.folder && tail.children.size === 1) {
+        const [only] = tail.children.values();
+        if (!only.folder) break;
+        tail = only;
+        label = `${label}/${only.name}`;
+    }
+    return { tail, label };
+}
+
 const treeRows = computed(() => {
     const rows: TreeRow[] = [];
     const walk = (node: TreeNode, depth: number) => {
         for (const child of sortedChildren(node)) {
-            const expandable = child.folder && child.children.size > 0;
-            rows.push({ name: child.name, path: child.path, folder: child.folder, expandable, depth });
-            if (expandable && !isCollapsed(child.path)) walk(child, depth + 1);
+            const { tail, label } = child.folder ? compacted(child) : { tail: child, label: child.name };
+            const expandable = tail.folder && tail.children.size > 0;
+            rows.push({ name: label, path: tail.path, folder: tail.folder, expandable, depth });
+            if (expandable && !isCollapsed(tail.path)) walk(tail, depth + 1);
         }
     };
     walk(tree.value, 0);
@@ -542,7 +555,7 @@ const deltaText = computed(() => {
     const parts = [];
     if (fileDelta.value.added) parts.push(`+${fileDelta.value.added}`);
     if (fileDelta.value.removed) parts.push(`-${fileDelta.value.removed}`);
-    return parts.length ? `(${parts.join(', ')})` : '';
+    return parts.join(' ');
 });
 
 const fileHints: Record<string, string> = {
@@ -570,6 +583,12 @@ function hintOf(row: TreeRow): string | undefined {
     const starterBuild = `${layered.value ? 'bootstrap' : 'app'}/build.gradle.kts`;
     if (modular.value && row.path === starterBuild) return 'Plugins and the svelte { } settings';
     return fileHints[row.name];
+}
+
+function rowTitle(row: TreeRow): string {
+    const path = row.folder ? `${row.path}/` : row.path;
+    const hint = hintOf(row);
+    return hint ? `${path}\n${hint}` : path;
 }
 
 const treeCopyText = computed(() => {
@@ -862,23 +881,54 @@ async function copy(which: string, text: string) {
 
         <aside class="structure" :class="{ open: structureOpen }" aria-label="Project structure">
             <button type="button" class="structure-toggle" :aria-expanded="structureOpen" aria-controls="setup-structure-tree" @click="structureOpen = !structureOpen">
-                <span class="caret" :class="{ collapsed: !structureOpen }" aria-hidden="true"></span>
-                <span>Project structure: {{ form.name }}, {{ createdFiles.length }} files</span>
+                <svg class="chevron" :class="{ open: structureOpen }" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6" /></svg>
+                <span class="structure-toggle-label">Project structure</span>
+                <span class="badge">{{ createdFiles.length }} files</span>
             </button>
             <div class="structure-head">
-                <span class="structure-count">
-                    <span class="structure-name">{{ form.name }}</span>, {{ createdFiles.length }} files
-                    <span class="structure-delta" aria-live="polite">{{ deltaText }}</span>
-                </span>
-                <button type="button" class="structure-copy" @click="copy('tree', treeCopyText)">{{ copied === 'tree' ? 'Copied' : 'Copy tree' }}</button>
+                <span class="structure-name" :title="form.name">{{ form.name }}</span>
+                <span class="badge">{{ createdFiles.length }} files</span>
+                <span class="delta" aria-live="polite"><span v-if="deltaText" class="badge badge-delta">{{ deltaText }}</span></span>
+                <button type="button" class="structure-copy" @click="copy('tree', treeCopyText)">
+                    <svg v-if="copied === 'tree'" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg>
+                    <svg v-else viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="14" height="14" rx="2" /><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" /></svg>
+                    <span>{{ copied === 'tree' ? 'Copied' : 'Copy tree' }}</span>
+                </button>
             </div>
             <ul id="setup-structure-tree" class="structure-tree">
-                <li v-for="row in treeRows" :key="row.path" :class="{ fresh: isFresh(row) }" :style="{ paddingLeft: `${row.depth * 14 + 6}px` }">
-                    <button v-if="row.expandable" type="button" class="node folder" :aria-expanded="!isCollapsed(row.path)" @click="toggleFolder(row.path)">
-                        <span class="caret" :class="{ collapsed: isCollapsed(row.path) }" aria-hidden="true"></span>{{ row.name }}/
+                <li v-for="row in treeRows" :key="row.path" class="row" :class="{ fresh: isFresh(row) }">
+                    <span v-for="level in row.depth" :key="level" class="guide" :style="{ left: `${level * 14 + 1}px` }" aria-hidden="true"></span>
+                    <button
+                        v-if="row.expandable"
+                        type="button"
+                        class="entry folder"
+                        :style="{ paddingLeft: `${row.depth * 14 + 8}px` }"
+                        :title="rowTitle(row)"
+                        :aria-expanded="!isCollapsed(row.path)"
+                        @click="toggleFolder(row.path)"
+                    >
+                        <svg class="chevron" :class="{ open: !isCollapsed(row.path) }" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6" /></svg>
+                        <svg v-if="isCollapsed(row.path)" class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                            <path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" />
+                        </svg>
+                        <svg v-else class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                            <path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2" />
+                        </svg>
+                        <span class="label">{{ row.name }}/</span>
                     </button>
-                    <span v-else-if="hintOf(row)" class="node file hinted" :title="hintOf(row)">{{ row.name }}<span class="visually-hidden">, {{ hintOf(row) }}</span></span>
-                    <span v-else class="node" :class="row.folder ? 'folder' : 'file'">{{ row.name }}{{ row.folder ? '/' : '' }}</span>
+                    <span v-else class="entry" :class="[row.folder ? 'folder' : 'file', { hinted: hintOf(row) }]" :style="{ paddingLeft: `${row.depth * 14 + 8}px` }" :title="rowTitle(row)">
+                        <span class="chevron-space" aria-hidden="true"></span>
+                        <svg v-if="row.folder" class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                            <path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" />
+                        </svg>
+                        <svg v-else class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                            <path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" />
+                            <path d="M14 2v4a2 2 0 0 0 2 2h4" />
+                        </svg>
+                        <span class="label">{{ row.name }}{{ row.folder ? '/' : '' }}</span>
+                        <span v-if="hintOf(row)" class="hint-dot" aria-hidden="true"></span>
+                        <span v-if="hintOf(row)" class="visually-hidden">, {{ hintOf(row) }}</span>
+                    </span>
                 </li>
             </ul>
         </aside>
@@ -902,12 +952,12 @@ async function copy(which: string, text: string) {
     background: var(--vp-c-bg-soft);
     overflow: clip;
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(220px, 34%);
+    grid-template-columns: minmax(0, 1fr) minmax(270px, 320px);
     grid-template-rows: auto 1fr auto;
     grid-template-areas:
         'stepper stepper'
         'panel structure'
-        'nav structure';
+        'nav nav';
 }
 
 .structure {
@@ -916,54 +966,92 @@ async function copy(which: string, text: string) {
     position: sticky;
     top: calc(var(--vp-nav-height, 64px) + 16px);
     max-height: calc(100vh - var(--vp-nav-height, 64px) - 32px);
-    overflow: auto;
+    overflow-y: auto;
+    overflow-x: hidden;
     border-left: 1px solid var(--vp-c-divider);
     background: var(--vp-c-bg);
-    font-family: var(--vp-font-family-mono);
-    font-size: 12px;
+}
+
+.structure svg {
+    flex: none;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
 }
 
 .structure-head {
     position: sticky;
     top: 0;
-    padding: 10px 12px;
-    border-bottom: 1px solid var(--vp-c-divider);
-    background: var(--vp-c-bg);
-    color: var(--vp-c-text-2);
+    z-index: 1;
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: 8px;
+    gap: 6px;
+    min-height: 44px;
+    padding: 8px 10px 8px 14px;
+    border-bottom: 1px solid var(--vp-c-divider);
+    background: var(--vp-c-bg);
+    font-size: 13px;
 }
 
 .structure-name {
+    min-width: 0;
+    overflow: hidden;
     color: var(--vp-c-text-1);
-    font-weight: 600;
+    font-weight: 500;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
-.structure-delta {
+.badge {
+    flex: none;
+    padding: 1px 7px;
+    border: 1px solid var(--vp-c-divider);
+    border-radius: 999px;
+    color: var(--vp-c-text-2);
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    line-height: 16px;
+    white-space: nowrap;
+}
+
+.delta {
+    display: contents;
+}
+
+.badge-delta {
+    border-color: transparent;
+    background: var(--vp-c-brand-soft);
     color: var(--vp-c-brand-1);
 }
 
 .structure-copy {
+    display: inline-flex;
     flex: none;
-    padding: 2px 8px;
+    align-items: center;
+    gap: 5px;
+    margin-left: auto;
+    padding: 3px 8px;
     border: 1px solid var(--vp-c-divider);
     border-radius: 6px;
-    background: var(--vp-c-bg-soft);
-    color: var(--vp-c-text-1);
-    font: inherit;
+    background: transparent;
+    color: var(--vp-c-text-2);
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 18px;
     cursor: pointer;
+    transition: background-color 0.15s, color 0.15s;
 }
 
 .structure-copy:hover {
-    border-color: var(--vp-c-brand-2);
+    background: var(--vp-c-default-soft);
+    color: var(--vp-c-text-1);
 }
 
-.hinted {
-    text-decoration: underline dotted var(--vp-c-text-3);
-    text-underline-offset: 3px;
-    cursor: help;
+.structure-copy svg {
+    width: 13px;
+    height: 13px;
 }
 
 .visually-hidden {
@@ -981,30 +1069,45 @@ async function copy(which: string, text: string) {
 .structure-toggle {
     display: none;
     align-items: center;
+    gap: 8px;
     width: 100%;
-    padding: 10px 12px;
+    padding: 12px 14px;
     border: 0;
     background: transparent;
     color: var(--vp-c-text-1);
-    font: inherit;
+    font-size: 14px;
+    font-weight: 500;
     text-align: left;
     cursor: pointer;
 }
 
+.structure-toggle .chevron {
+    color: var(--vp-c-text-2);
+}
+
+.structure-toggle-label {
+    flex: 1;
+}
+
 .structure-tree {
     margin: 0;
-    padding: 6px 0 10px;
+    padding: 6px 6px 12px;
     list-style: none;
+    font-family: var(--vp-font-family-mono);
+    font-size: 12.5px;
 }
 
-.structure-tree li {
+.row {
+    position: relative;
     margin: 0;
-    padding-right: 12px;
-    line-height: 1.7;
-    white-space: nowrap;
+    border-radius: 6px;
 }
 
-.structure-tree li.fresh {
+.row:hover {
+    background: var(--vp-c-default-soft);
+}
+
+.row.fresh {
     animation: structure-fresh 1.6s ease-out;
 }
 
@@ -1017,57 +1120,100 @@ async function copy(which: string, text: string) {
     }
 }
 
-.node {
-    color: var(--vp-c-text-2);
+.guide {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 1px;
+    background: var(--vp-c-divider);
+    pointer-events: none;
 }
 
-span.node {
-    margin-left: 13px;
-}
-
-.node.folder {
-    color: var(--vp-c-text-1);
-}
-
-button.node {
-    display: inline-flex;
+.entry {
+    display: flex;
     align-items: center;
-    padding: 0;
+    gap: 4px;
+    width: 100%;
+    min-width: 0;
+    height: 26px;
+    padding-right: 8px;
     border: 0;
+    border-radius: 6px;
     background: transparent;
+    color: var(--vp-c-text-2);
     font: inherit;
-    line-height: inherit;
+    text-align: left;
+}
+
+button.entry {
     cursor: pointer;
 }
 
-button.node:hover {
-    color: var(--vp-c-brand-1);
+button.entry:focus-visible {
+    outline: 2px solid var(--vp-c-brand-1);
+    outline-offset: -2px;
 }
 
-.caret {
-    display: inline-block;
+.entry.folder {
+    color: var(--vp-c-text-1);
+    font-weight: 500;
+}
+
+.entry.hinted {
+    color: var(--vp-c-text-1);
+}
+
+.label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.chevron,
+.chevron-space {
     flex: none;
-    width: 6px;
-    height: 6px;
-    margin: 0 7px 3px 0;
-    border-right: 1.5px solid currentColor;
-    border-bottom: 1.5px solid currentColor;
-    transform: rotate(45deg);
+    width: 14px;
+    height: 14px;
+}
+
+.chevron {
+    color: var(--vp-c-text-3);
     transition: transform 0.15s;
 }
 
-.caret.collapsed {
-    margin-bottom: 0;
-    transform: rotate(-45deg);
+.chevron.open {
+    transform: rotate(90deg);
+}
+
+.icon {
+    width: 14px;
+    height: 14px;
+    margin-right: 2px;
+    color: var(--vp-c-text-3);
+}
+
+.entry.folder .icon {
+    color: var(--vp-c-text-2);
+}
+
+.hint-dot {
+    flex: none;
+    width: 5px;
+    height: 5px;
+    margin-left: 2px;
+    border-radius: 50%;
+    background: var(--vp-c-brand-1);
+    opacity: 0.55;
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .structure-tree li.fresh {
+    .row.fresh {
         animation: none;
         background: var(--vp-c-brand-soft);
     }
 
-    .caret {
+    .chevron {
         transition: none;
     }
 }
@@ -1102,7 +1248,12 @@ button.node:hover {
 
     .structure-tree {
         max-height: 60vh;
-        overflow: auto;
+        overflow-y: auto;
+    }
+
+    .structure-head .structure-name,
+    .structure-head > .badge {
+        display: none;
     }
 
     .structure:not(.open) .structure-head,
@@ -1114,25 +1265,27 @@ button.node:hover {
 .stepper {
     grid-area: stepper;
     display: flex;
-    gap: 4px;
+    gap: 2px;
     margin: 0;
-    padding: 12px;
+    padding: 10px;
     list-style: none;
     border-bottom: 1px solid var(--vp-c-divider);
-    overflow-x: auto;
+    container-type: inline-size;
 }
 
 .stepper li {
+    flex: 1 1 auto;
+    min-width: 0;
     margin: 0;
-    flex: 1 0 auto;
 }
 
 .stepper button {
     display: flex;
     align-items: center;
-    gap: 8px;
+    justify-content: center;
+    gap: 6px;
     width: 100%;
-    padding: 6px 10px;
+    padding: 6px 8px;
     border: 0;
     border-radius: 8px;
     background: transparent;
@@ -1141,6 +1294,22 @@ button.node:hover {
     font-weight: 500;
     cursor: pointer;
     white-space: nowrap;
+}
+
+.stepper .title {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+@container (max-width: 680px) {
+    .stepper li:has(.active) {
+        flex: 0 0 auto;
+    }
+
+    .stepper button:not(.active) .title {
+        display: none;
+    }
 }
 
 .stepper button:hover {
