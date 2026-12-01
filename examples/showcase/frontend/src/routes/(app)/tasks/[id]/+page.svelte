@@ -209,7 +209,7 @@
     </dl>
 
     {#if task.labels.length > 0}
-        <p class="mb-4 flex flex-wrap gap-2">{#each task.labels as name (name)}<span class="badge badge-outline">{name}</span>{/each}</p>
+        <p class="mb-4 flex flex-wrap gap-2">{#each task.labels as name (name)}<a class="badge badge-outline" href={routes.board({ query: { label: name } })}>{name}</a>{/each}</p>
     {/if}
     <p id="task-description" class="whitespace-pre-wrap">{task.description || m.taskNoDescription()}</p>
 {/if}

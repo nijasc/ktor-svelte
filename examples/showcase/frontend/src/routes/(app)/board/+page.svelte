@@ -7,6 +7,7 @@
     import { formatDate } from '#lib/format.ts';
     import { toast } from '#lib/ktor-svelte/toasts.ts';
     import { BarChart } from 'layerchart';
+    import { untrack } from 'svelte';
     import type { PageProps } from './$types';
 
     const PAGE_SIZE = BoardLimits.PAGE_SIZE;
@@ -16,9 +17,9 @@
     let tasks = $derived<Task[]>(data.first.items);
     let next = $derived<string | null | undefined>(data.first.next);
     let stats = $derived<BoardStats>(data.stats);
-    let search = $state('');
-    let status = $state<Status | undefined>(undefined);
-    let label = $state<string | undefined>(undefined);
+    let search = $state(untrack(() => data.query.search) ?? '');
+    let status = $state<Status | undefined>(untrack(() => data.query.status));
+    let label = $state<string | undefined>(untrack(() => data.query.label));
     let mine = $state(cookies.boardMine.get());
     let loading = $state(false);
 

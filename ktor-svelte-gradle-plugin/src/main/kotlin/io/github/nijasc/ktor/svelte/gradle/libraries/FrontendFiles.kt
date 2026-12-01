@@ -31,6 +31,7 @@ internal fun frontendFiles(
     messages: MessageCatalog?,
     hasUserViteConfig: Boolean,
     routes: List<FrontendRoute>? = null,
+    routesImport: String = DEFAULT_ROUTES_IMPORT,
 ): Map<String, String> =
     buildMap {
         put("vite.config.ts", viteConfig(spec, hasUserViteConfig))
@@ -50,7 +51,7 @@ internal fun frontendFiles(
         if (spec.routes &&
             routes != null
         ) {
-            put("$GENERATED_DIR/routes.ts", routesSource(routes, spec.i18n, messages?.keys.orEmpty().toSet()))
+            put("$GENERATED_DIR/routes.ts", routesSource(routes, spec.i18n, messages?.keys.orEmpty().toSet(), routesImport))
         }
         if (spec.toasts) {
             put("$GENERATED_DIR/toasts.ts", renderTemplate("toasts.ts", mapOf("daisy" to (spec.daisy != null).toString())))

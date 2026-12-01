@@ -52,6 +52,7 @@ svelte {
 | You want to | Use |
 |---|---|
 | Link to a page in Svelte | [`routes.notesId({ id })`](#in-svelte) |
+| Link with typed query parameters, and read them back | [`_query`, `readQuery`](#query-parameters) |
 | Highlight the open page in a menu | [`isActive`, `ariaCurrent`](#marking-the-open-page-in-a-menu) |
 | Redirect to a page from Kotlin | [`FrontendRoutes.notesId(id)`](#in-kotlin) |
 | Build a menu, titles and breadcrumbs | [`_nav`, `nav`, `pageTitle`, `breadcrumbs`](#menu-titles-and-breadcrumbs) |
@@ -83,6 +84,47 @@ svelte {
 - Since every call goes through `resolve()`, a base path and relative prerender links work as usual, and the same functions work with `goto`.
 
 `routeIds` holds the raw SvelteKit route IDs under the same names, such as `routeIds.notesId` for `/notes/[id]`. Use it to call `resolve()` yourself.
+
+### Query parameters
+
+A page declares the query parameters it understands in its `+page.ts` or `+page.js`, as `_query`:
+
+```ts
+import { defineQuery, readQuery } from '#routes';
+import type { PageLoad } from './$types';
+
+export const _query = defineQuery({
+    search: 'string',
+    page: 'number',
+    archived: 'boolean',
+    labels: 'string[]',
+    sort: ['newest', 'oldest']
+});
+
+export const load: PageLoad = ({ url }) => ({ query: readQuery(url, _query) });
+```
+
+Its route then takes a `query` option, typed from that declaration. It comes after the parameters, if the page has any:
+
+```svelte
+<a href={routes.notes({ query: { search: 'shopping', sort: 'newest' } })}>Shopping notes</a>
+<a href={routes.notesId({ id: note.id }, { query: { tab: 'history' } })}>History</a>
+```
+
+| Type in `_query` | Value in a link and from `readQuery` | In the URL |
+|---|---|---|
+| `'string'` | `string` | `?search=shopping` |
+| `'number'` | `number` | `?page=2` |
+| `'boolean'` | `boolean` | `?archived=true` or `false` |
+| `'string[]'`, `'number[]'` | an array | the name once per value: `?labels=a&labels=b` |
+| A list such as `['newest', 'oldest']` | one of those values | `?sort=newest` |
+
+- Every parameter is optional. A misspelled name, a wrong type or a value that is not in the list is a type error, and so is a `query` on a page that declares no `_query`.
+- `readQuery(url, _query)` takes a `URL` or `URLSearchParams` and returns the same types. It leaves out what is missing or does not fit, such as `?page=abc`, so a hand-edited URL cannot break the page.
+- The values are encoded with `URLSearchParams`, and `undefined` and `null` values are left out.
+- Read the query in a `load` function only where prerendering is off, since a prerendered page has no query at build time. On a prerendered page, read it with `readQuery(page.url, _query)` in the component instead.
+- `svelteSync` picks up a new or removed `_query`, and with `svelteDevAll` that happens as soon as you save.
+- `FrontendRoutes` in Kotlin builds paths only. Add a query there with Ktor's `URLBuilder`.
 
 ### Marking the open page in a menu
 
