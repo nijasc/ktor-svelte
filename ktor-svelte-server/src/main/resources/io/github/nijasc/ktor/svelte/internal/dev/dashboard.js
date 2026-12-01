@@ -3,6 +3,44 @@ const DEV_HEADER = { 'X-Ktor-Svelte-Dev': '1' };
 const DOCS = 'https://nijasc.github.io/ktor-svelte';
 const KEPT_REQUESTS = 500;
 const RUNTIME_SAMPLES = 90;
+const THEME_KEY = 'ktor-svelte-dev-theme';
+
+function readTheme() {
+    try {
+        const saved = localStorage.getItem(THEME_KEY);
+        return saved === 'light' || saved === 'dark' ? saved : 'system';
+    } catch {
+        return 'system';
+    }
+}
+
+function applyTheme(theme) {
+    if (theme === 'light' || theme === 'dark') document.documentElement.dataset.theme = theme;
+    else delete document.documentElement.dataset.theme;
+}
+
+function saveTheme(theme) {
+    try {
+        if (theme === 'system') localStorage.removeItem(THEME_KEY);
+        else localStorage.setItem(THEME_KEY, theme);
+    } catch {
+        return;
+    }
+}
+
+function setUpTheme() {
+    const select = document.getElementById('theme');
+    const theme = readTheme();
+    applyTheme(theme);
+    if (!select) return;
+    select.value = theme;
+    select.addEventListener('change', () => {
+        applyTheme(select.value);
+        saveTheme(select.value);
+    });
+}
+
+applyTheme(readTheme());
 
 function h(tag, props, ...children) {
     const node = document.createElement(tag);
@@ -136,8 +174,16 @@ function methodTag(method) {
     return h('span', { class: `method ${method}`, text: method });
 }
 
-function empty(title, text, code) {
-    return h('div', { class: 'empty' }, h('strong', { text: title }), text ? h('span', { text }) : null, code ? h('pre', { text: code }) : null);
+function empty(title, text, code, action) {
+    return h(
+        'div',
+        { class: 'empty' },
+        h('strong', { text: title }),
+        text ? h('p', { text }) : null,
+        code ? h('pre', { class: 'code', text: code }) : null,
+        code ? button('Copy snippet', () => copyText(code), { small: true }) : null,
+        action ?? null
+    );
 }
 
 function loading() {
@@ -149,7 +195,7 @@ function card(title, options, ...body) {
     return h(
         'section',
         { class: 'card', id, 'aria-label': title },
-        h('div', { class: 'card-head' }, h('h2', {}, title, sub ? h('span', { class: 'sub', text: `  ${sub}` }) : null), tools ? h('div', { class: 'card-tools' }, tools) : null),
+        h('div', { class: 'card-head' }, h('div', { class: 'card-heading' }, h('h2', { text: title }), sub ? h('p', { class: 'card-description', text: sub }) : null), tools ? h('div', { class: 'card-tools' }, tools) : null),
         h('div', { class: flush ? 'card-body flush' : 'card-body' }, body)
     );
 }
@@ -482,7 +528,7 @@ defineSection({
     id: 'overview',
     label: 'Overview',
     group: 'Monitor',
-    intro: 'What the running app is doing right now, and anything that needs your attention.',
+    intro: 'Status of the running app and anything that needs attention.',
     every: 5000,
     mount(container) {
         this.body = body(container);
@@ -523,8 +569,8 @@ defineSection({
             'div',
             { class: 'alerts', role: 'list' },
             list.length === 0
-                ? h('div', { class: 'alert ok', role: 'listitem' }, h('span', { class: 'ok-text', text: 'All good.' }), h('span', { class: 'alert-text', text: 'Nothing needs your attention right now.' }))
-                : list.map((alert) => h('div', { class: `alert ${alert.tone}`, role: 'listitem' }, pill(alert.tone === 'bad' ? 'Problem' : 'Check', alert.tone), h('span', { class: 'alert-text', text: alert.text }), h('a', { href: alert.href, text: 'Show' })))
+                ? h('div', { class: 'alert ok', role: 'listitem' }, pill('OK', 'ok'), h('span', { class: 'alert-text', text: 'No problems found.' }))
+                : list.map((alert) => h('div', { class: `alert ${alert.tone}`, role: 'listitem' }, pill(alert.tone === 'bad' ? 'Error' : 'Warning', alert.tone), h('span', { class: 'alert-text', text: alert.text }), h('a', { href: alert.href, text: 'Show' })))
         );
         const healthTone = status.health === 'up' ? 'ok' : status.health === 'down' ? 'bad' : '';
         const tiles = h(
@@ -584,7 +630,7 @@ function startupCard() {
 
 function warmUpCard() {
     const warmUp = state.app?.warmUp;
-    if (!warmUp || warmUp.paths.length === 0) return card('Warm-up', {}, empty('No warm-up calls.', 'The app can call a few of its own routes before it reports ready, so the first visitor does not get the slow first request.', 'install(Svelte) {\n    warmUp("/", "/api/me")\n}'));
+    if (!warmUp || warmUp.paths.length === 0) return card('Warm-up', {}, empty('No warm-up calls.', 'The app can call some of its own routes before it reports ready, so the first real request is not slow.', 'install(Svelte) {\n    warmUp("/", "/api/me")\n}'));
     return card(
         'Warm-up',
         { sub: warmUp.done ? `done${warmUp.ms !== undefined ? ` in ${millis(warmUp.ms)}` : ''}` : 'running' },
@@ -621,7 +667,7 @@ defineSection({
     id: 'requests',
     label: 'Requests',
     group: 'Monitor',
-    intro: 'Every API call the app answers, live. Pick one to see its SQL, payload, validation errors and the exception behind a failure.',
+    intro: 'API calls the app answers, live. Select a call to see its SQL, payload, validation errors and exception.',
     filter: { text: '', method: '', status: '' },
     paused: false,
     selected: null,
@@ -717,7 +763,7 @@ defineSection({
         this.count.textContent = `${shown.length} of ${state.requests.length} calls${this.paused ? ', paused' : ''}`;
         this.list.replaceChildren();
         if (state.requests.length === 0) {
-            this.list.append(empty('No API calls yet.', 'Use the app in another tab. Calls to your API prefixes show up here as they happen, and the last 100 are kept by the server.'));
+            this.list.append(empty('No API calls yet.', 'Calls to your API prefixes appear here as the app answers them. The server keeps the last 100.', null, h('a', { class: 'btn small', href: '/', target: '_blank', rel: 'noopener', text: 'Open app' })));
         } else if (shown.length === 0) {
             this.list.append(empty('No call matches the filter.'));
         }
@@ -755,7 +801,7 @@ defineSection({
     drawDetail() {
         const entry = this.selected;
         if (!entry) {
-            this.detail.replaceChildren(card('Details', {}, empty('Pick a call.', 'Its timing, size, SQL, validation errors and exception show here. Use the arrow keys to move through the list.')));
+            this.detail.replaceChildren(card('Details', {}, empty('No call selected.', 'Select a call to see its timing, size, SQL, validation errors and exception. Arrow keys move through the list.')));
             return;
         }
         const replayable = (entry.method === 'GET' || entry.method === 'HEAD') && !entry.path.includes('***');
@@ -935,7 +981,7 @@ function vitalValue(vital) {
 
 function vitalsCard() {
     const vitals = state.status?.status?.webVitals ?? [];
-    if (vitals.length === 0) return card('Web vitals', {}, empty('No page timings yet.', 'Once webVitals() is on, browsers report how fast each page loaded and reacted. Open a few pages of the app to see them here.', 'install(Svelte) {\n    webVitals()\n}'));
+    if (vitals.length === 0) return card('Web vitals', {}, empty('No page timings yet.', 'With webVitals() on, browsers report load and interaction timings for each page.', 'install(Svelte) {\n    webVitals()\n}'));
     return card(
         'Web vitals',
         { sub: 'reported by browsers', flush: true },
@@ -969,7 +1015,7 @@ defineSection({
     label: 'Runtime',
     group: 'Monitor',
     title: 'Memory and threads',
-    intro: 'Heap, garbage collection and threads of the running JVM, updated every two seconds while you look.',
+    intro: 'Heap, garbage collection and threads of the running JVM. Updates every 2 seconds.',
     every: 2000,
     samples: [],
     mount(container) {
@@ -1081,7 +1127,7 @@ defineSection({
     label: 'Routes',
     group: 'App',
     title: 'Routes and pages',
-    intro: 'Every Ktor route and SvelteKit page, who may open it, and the file behind it. Click a file to open it in your editor.',
+    intro: 'Ktor routes and SvelteKit pages, who may open them, and their source files. Select a file to open it in your editor.',
     filter: '',
     kind: '',
     own: false,
@@ -1430,7 +1476,7 @@ defineSection({
         const data = (state.migrations = result.data);
         updateBadges();
         if (data.tool === null) {
-            this.body.replaceChildren(card('Flyway', {}, empty('Flyway is not on the classpath.', 'Add Flyway to version the database schema. ktor-svelte then shows here what ran and what is pending, and can write migrations for you.', 'svelte {\n    utils {\n        flyway()\n    }\n}')));
+            this.body.replaceChildren(card('Flyway', {}, empty('Flyway is not on the classpath.', 'Add Flyway to version the database schema. Applied and pending migrations then appear here.', 'svelte {\n    utils {\n        flyway()\n    }\n}')));
             return;
         }
         if (data.note) {
@@ -1516,7 +1562,7 @@ defineSection({
     draw() {
         const emails = state.emails ?? [];
         if (emails.length === 0) {
-            this.body.replaceChildren(card('Caught emails', {}, empty('No emails yet.', 'Send one from your code. It shows up here within a few seconds.', 'call.application.mailer.send(\n    Email(to = listOf("ada@example.com"), subject = "Welcome", text = "Hello")\n)')));
+            this.body.replaceChildren(card('Caught emails', {}, empty('No emails yet.', 'Emails sent through application.mailer appear here within a few seconds.', 'call.application.mailer.send(\n    Email(to = listOf("ada@example.com"), subject = "Welcome", text = "Hello")\n)')));
             return;
         }
         if (!this.selected || !emails.some((email) => email.id === this.selected)) this.selected = emails[0].id;
@@ -1626,7 +1672,7 @@ defineSection({
 function compileCard(data) {
     const errors = state.compileErrors;
     if (errors.length === 0) {
-        return card('Kotlin compile errors', { sub: 'live' }, data.compileErrorsWatched ? h('div', { class: 'empty' }, h('strong', { class: 'ok-text', text: 'Kotlin compiles.' }), h('span', { text: 'Errors show here and in the browser as soon as a save breaks the build.' })) : empty('Not watched.', 'Compile errors show here while the app runs through the Gradle dev task.', './gradlew svelteDevAll'));
+        return card('Kotlin compile errors', { sub: 'live' }, data.compileErrorsWatched ? h('div', { class: 'empty' }, h('strong', { text: 'No compile errors.' }), h('p', { text: 'Errors appear here and in the browser when a save breaks the build.' })) : empty('Not watched.', 'Compile errors show here while the app runs through the Gradle dev task.', './gradlew svelteDevAll'));
     }
     return card(
         'Kotlin compile errors',
@@ -1640,7 +1686,7 @@ function compileCard(data) {
 }
 
 function typeScriptCard(typescript) {
-    if (!typescript?.enabled) return card('Generated TypeScript', {}, empty('TypeScript generation is off.', 'Generate a typed API client and shared types from your routes, rewritten whenever the app starts.', 'install(Svelte) {\n    generateTs = true\n}'));
+    if (!typescript?.enabled) return card('Generated TypeScript', {}, empty('TypeScript generation is off.', 'Generates a typed API client and shared types from your routes when the app starts.', 'install(Svelte) {\n    generateTs = true\n}'));
     const runs = typescript.runs ?? [];
     if (runs.length === 0) return card('Generated TypeScript', {}, empty('Not generated yet.', 'The client is written once the app has started.'));
     return card(
@@ -1650,7 +1696,7 @@ function typeScriptCard(typescript) {
             [
                 { label: 'Folder', cell: (run) => h('code', { text: run.output }) },
                 { label: 'Result', cell: (run) => (run.succeeded ? pill('generated', 'ok') : pill('failed', 'bad')) },
-                { label: 'Changed', cell: (run) => (run.problem ? h('span', { class: 'bad-text', text: run.problem }) : run.changed.length ? h('div', { class: 'chips' }, run.changed.map((file) => h('span', { class: 'chip', text: file }))) : h('span', { class: 'faint', text: 'nothing, the client was up to date' })) },
+                { label: 'Changed', cell: (run) => (run.problem ? h('span', { class: 'bad-text', text: run.problem }) : run.changed.length ? h('div', { class: 'chips' }, run.changed.map((file) => h('span', { class: 'chip', text: file }))) : h('span', { class: 'faint', text: 'no changes' })) },
                 { label: 'At', nowrap: true, cell: (run) => clock(run.at) }
             ],
             runs
@@ -1659,7 +1705,7 @@ function typeScriptCard(typescript) {
 }
 
 function i18nCard(i18n) {
-    if (!i18n?.locales?.length) return card('Languages', {}, empty('i18n is off.', 'Typed messages, plurals and formats that match on both sides.', 'svelte {\n    libraries {\n        i18n { }\n    }\n}'));
+    if (!i18n?.locales?.length) return card('Languages', {}, empty('i18n is off.', 'Enable i18n in Gradle for typed messages, plurals and locale formats.', 'svelte {\n    libraries {\n        i18n { }\n    }\n}'));
     return card(
         'Languages',
         {},
@@ -1672,7 +1718,7 @@ function i18nCard(i18n) {
 }
 
 function themesCard(themes) {
-    if (!themes?.names?.length) return card('Themes', {}, empty('No DaisyUI themes.', 'Components and typed themes, with no flash of the wrong theme.', 'svelte {\n    libraries {\n        daisyUi { }\n    }\n}'));
+    if (!themes?.names?.length) return card('Themes', {}, empty('No DaisyUI themes.', 'Enable DaisyUI in Gradle for components and typed themes.', 'svelte {\n    libraries {\n        daisyUi { }\n    }\n}'));
     return card(
         'Themes',
         { tools: h('span', { class: 'note', text: 'Edit colors in the dev panel of the app' }) },
@@ -1684,7 +1730,7 @@ function themesCard(themes) {
 }
 
 function iconsCard(icons, filter, onFilter) {
-    if (!icons?.length) return card('Lucide icons', {}, empty('No icons.', 'A typed LucideIcon enum and an <Icon> component, with only the icons you use in the build.', 'svelte {\n    libraries {\n        lucide()\n    }\n}'));
+    if (!icons?.length) return card('Lucide icons', {}, empty('No icons.', 'Enable Lucide in Gradle for a typed LucideIcon enum and an <Icon> component.', 'svelte {\n    libraries {\n        lucide()\n    }\n}'));
     const shown = icons.filter((name) => name.toLowerCase().includes(filter.toLowerCase()));
     const input = h('input', {
         class: 'input',
@@ -1701,7 +1747,7 @@ function iconsCard(icons, filter, onFilter) {
     });
     return card(
         'Lucide icons',
-        { sub: `${shown.length} of ${icons.length} you can use, click one to copy its name`, tools: input },
+        { sub: `${shown.length} of ${icons.length} icons. Select one to copy its name.`, tools: input },
         h(
             'div',
             { class: 'icons' },
@@ -1843,7 +1889,7 @@ defineSection({
     id: 'tools',
     label: 'Tools',
     group: 'Tools',
-    intro: 'One-click actions for a clean slate, and links to the other ktor-svelte pages.',
+    intro: 'Reset state in this browser and on the server, and open other dev pages.',
     async refresh() {
         if (!state.config) await loadConfig();
         if (!this.docs) return;
@@ -1961,6 +2007,7 @@ document.addEventListener('visibilitychange', () => {
 
 window.addEventListener('hashchange', route);
 
+setUpTheme();
 renderNav();
 setLive();
 startStreams();
