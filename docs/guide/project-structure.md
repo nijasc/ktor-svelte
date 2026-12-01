@@ -6,7 +6,7 @@ A project created by the [setup script](getting-started.md) looks like the tree 
 
 ## The tree
 
-With hexagonal modules, the default:
+With feature modules, the default, created here with `--features=notes`:
 
 ```text
 my-app/
@@ -66,7 +66,28 @@ my-app/
 
 With `--no-idea-ext`, the Kotlin files sit in package folders, such as `features/notes/domain/src/main/kotlin/com/example/app/notes/domain/`, instead of directly in `src/main/kotlin`. See [Hexagonal modules](hexagonal-modules.md) for the rules between the layers.
 
-With `--no-hexagonal`, the backend is one module in the project root:
+With `--architecture=layers`, the backend is five modules, and each feature is a package in every one of them:
+
+```text
+my-app/
+  settings.gradle.kts         the modules: bootstrap, api, app, infrastructure and domain
+  build-logic/                kotlin-conventions and ktor-routes-conventions
+  bootstrap/                  the only starter
+    build.gradle.kts          ktor, application, ktor-svelte and the svelte { } settings
+    src/main/kotlin/
+      Application.kt          main(), install(Svelte), the routes
+      Wiring.kt               an adapter for every port, and the use cases
+      Settings.kt, Env.kt     every setting, read once at start
+    src/main/resources/       logback.xml and, if you chose Flyway, db/migration/
+    src/test/kotlin/          ApplicationTest.kt and ArchitectureTest.kt
+  api/                        Errors.kt, Sessions.kt with sign in, and notes/ with the routes and DTOs
+  app/                        notes/ with CreateNote, ListNotes and their tests
+  infrastructure/             notes/ with InMemoryNotes and, with Postgres, ExposedNotes, and Database.kt
+  domain/                     DomainException, UserId with sign in, and notes/ with Note and the Notes port
+  frontend/
+```
+
+With `--architecture=single`, the backend is one module in the project root:
 
 ```text
 my-app/

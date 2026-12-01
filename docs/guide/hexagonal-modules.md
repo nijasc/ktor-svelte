@@ -1,10 +1,10 @@
 # Hexagonal modules
 
-The setup script splits the backend into features, each built as a hexagon: the domain in the middle, use cases around it, and Ktor and the database at the edge. This page explains the layout it creates, the rules between the layers, and how to grow it.
+The setup script splits the backend into hexagons: the domain in the middle, use cases around it, and Ktor and the database at the edge. It offers two layouts. Feature modules give every feature its own `domain`, `application` and `adapters` modules. [Layers](#layers-for-mid-sized-apps) keep five modules for the whole app, which suits mid-sized apps that do not need a module per feature. This page explains both, the rules between the layers, and how to grow them.
 
 ## Create it
 
-Hexagonal modules are the default in the [setup script](getting-started.md). Name your features, or keep the default `notes`:
+Feature modules are the default in the [setup script](getting-started.md). Name your features to get example code for each, or start without any:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/nijasc/ktor-svelte/main/scripts/setup.sh | sh -s -- --yes --name=shop --features=catalog,orders --aggregate-catalog=Product --auth
@@ -12,10 +12,11 @@ curl -fsSL https://raw.githubusercontent.com/nijasc/ktor-svelte/main/scripts/set
 
 | Question | Flag | Default |
 |---|---|---|
-| Features | `--features` | `notes` |
+| Layout | `--architecture` | `features`, or `layers` for [five modules](#layers-for-mid-sized-apps) |
+| Features | `--features` | none |
 | Main aggregate of each feature | `--aggregate-<feature>` | The name without a trailing `s`, capitalized |
 
-`--no-hexagonal` keeps the whole backend in one module instead.
+Without features, you get the modules with their shared code, the `ApplicationTest` and the `ArchitectureTest`, ready for your first feature. `--architecture=single` keeps the whole backend in one module instead. The older `--hexagonal` and `--no-hexagonal` flags still work.
 
 ## The layout
 
@@ -239,7 +240,7 @@ Put a route in a module without it, and its request and response types are missi
 
 ## Add a feature
 
-1. Copy `features/notes` with its three modules to `features/billing`, and rename the packages, the classes and the `projects.features.notes` accessors in the three build files.
+1. Copy a feature, such as `features/catalog`, with its three modules to `features/billing`, and rename the packages, the classes and the `projects.features.catalog` accessors in the three build files. Without a feature to copy, create the three modules: `domain` depends on `projects.kernel`, `application` on its `domain`, and `adapters` applies `ktor-routes-conventions` and depends on its `application` and `projects.platform`.
 2. Add `include(":features:billing:domain", ":features:billing:application", ":features:billing:adapters")` to `settings.gradle.kts`.
 3. Add `implementation(projects.features.billing.adapters)` to `app/build.gradle.kts`.
 4. Build its use cases in `Wiring.kt` and add its routes in `Application.kt`.
@@ -247,9 +248,45 @@ Put a route in a module without it, and its request and response types are missi
 
 Modules depend on each other through type-safe project accessors and on libraries through `gradle/libs.versions.toml`, so the build files hold no versions and no module paths as text.
 
+## Layers for mid-sized apps
+
+A module per feature pays off when features grow large or teams own them. For a mid-sized app, `--architecture=layers` keeps the same hexagon in five modules:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/nijasc/ktor-svelte/main/scripts/setup.sh | sh -s -- --yes --name=shop --architecture=layers --features=catalog,orders --aggregate-catalog=Product --auth
+```
+
+```text
+shop/
+  bootstrap/                  the only starter: Application.kt, Wiring.kt, Settings.kt, Env.kt,
+                              ApplicationTest and ArchitectureTest
+  api/                        Errors.kt, Sessions.kt with --auth, and catalog/ with ProductRoutes.kt and its DTOs
+  app/                        catalog/ with CreateProduct, ListProducts and their tests
+  infrastructure/             catalog/ with InMemoryProducts, ExposedProducts and ProductsContract,
+                              and Database.kt with Postgres
+  domain/                     DomainException, UserId with --auth, and catalog/ with Product,
+                              ProductName and the Products port
+  build-logic/                kotlin-conventions and ktor-routes-conventions
+  frontend/                   with a page per feature, such as /catalog
+```
+
+| Module | Holds | Depends on |
+|---|---|---|
+| `domain` | Entities, value objects, ports and `DomainException` | Nothing |
+| `app` | Use cases | `domain`, and in its tests `infrastructure` for the in-memory adapters |
+| `api` | Routes, DTOs, error responses and the session | `app` |
+| `infrastructure` | Adapters for the ports, tables and the database connection | `domain` |
+| `bootstrap` | `main()`, settings and `Wiring.kt` | `api`, `infrastructure` |
+
+`api` never sees `infrastructure`, so a route cannot reach the database past a use case, and Gradle stops it at compile time. Only `bootstrap` sees both and plugs an adapter into every port. The ports live in `domain`, next to the entities they speak about, so `infrastructure` implements them without knowing the use cases.
+
+Features are packages, not modules: `catalog` is a package in `domain`, `app`, `api` and `infrastructure`. To add one, add a package of its name to each module, build its use cases in `Wiring.kt` and add its routes in `Application.kt`. `bootstrap/src/test/kotlin/ArchitectureTest.kt` checks with Konsist that each layer uses only the layers below it, that `domain` and `app` import no framework, that `api` never touches Exposed, and that no feature package imports another.
+
+Everything else on this page holds for layers too: use cases, ports, `DomainException`, settings, owners and contract tests work the same, only in other modules.
+
 ## Tests
 
-Use cases need neither Ktor nor a database, so their tests use the in-memory adapters, as `CreateNoteTest` shows. `ApplicationTest` drives the whole app with Ktor's `testApplication`.
+Use cases need neither Ktor nor a database, so their tests use the in-memory adapters, as `CreateProductTest` shows. `ApplicationTest` drives the whole app with Ktor's `testApplication`.
 
 Every adapter of a port must behave the same, so the tests for a port are written once, as an abstract contract, and run against each adapter:
 

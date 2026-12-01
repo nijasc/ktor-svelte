@@ -51,18 +51,18 @@ When something looks off, run `./gradlew svelteDoctor`.
 
 | Question | Flag | Default | What you get |
 |---|---|---|---|
-| Project name, Kotlin package, package manager | `--name`, `--package`, `--package-manager` | `my-app`, `com.example.app`, first one found | With hexagonal modules, the name cannot be `app`, `features`, `kernel` or `platform`, which are module names |
+| Project name, Kotlin package, package manager | `--name`, `--package`, `--package-manager` | `my-app`, `com.example.app`, first one found | The name cannot be a module name: `app`, `features`, `kernel` or `platform` with feature modules, `bootstrap`, `api`, `app`, `infrastructure` or `domain` with layers |
 | License, then the copyright holder | `--license`, `--license-holder` | none, then your git user name | A `LICENSE` with the year and holder filled in, and a License section in the README. MIT, Apache-2.0, BSD-3-Clause, MPL-2.0, GPL-3.0 or AGPL-3.0, with texts from choosealicense.com |
 | TypeScript client | `--generate-ts` | yes | `generateTs` turned on |
 | DaisyUI, Tailwind, Lucide | `--daisy`, `--tailwind`, `--lucide` | yes | Configured in `build.gradle.kts` |
 | i18n | `--i18n`, `--locales`, `--locale-strategy` | no | Message files and the chosen strategy |
 | Sign in | `--auth` | no | Cookie sessions, hashed passwords, routes, and login and account pages |
-| Postgres | `--database` | no | Exposed, HikariCP and `compose.yaml`. With hexagonal modules every feature gets an `Exposed` adapter next to its in-memory one, otherwise a small example table |
-| Flyway, only with Postgres | `--flyway` | yes | Migrations in `app/src/main/resources/db/migration`, or `src/main/resources/db/migration` without hexagonal modules, and [`generateMigrations`](dev-workflow.md#generate-a-migration) to write the next one from your tables |
+| Postgres | `--database` | no | Exposed, HikariCP and `compose.yaml`. With feature modules or layers every feature gets an `Exposed` adapter next to its in-memory one, otherwise a small example table |
+| Flyway, only with Postgres | `--flyway` | yes | Migrations in the starter module's `src/main/resources/db/migration`, which is `app` with feature modules, `bootstrap` with layers and the project root with one module, and [`generateMigrations`](dev-workflow.md#generate-a-migration) to write the next one from your tables |
 | Dates and times, only with Postgres | `--exposed-time` | yes | Exposed's date and time module, for `timestamp`, `date` and `datetime` columns that read and write `kotlin.time.Instant` and kotlinx-datetime values. The example table gets an `at` timestamp |
 | No package folders | `--idea-ext` | yes | Kotlin files directly in each module's `src/main/kotlin`, and IntelliJ knows the package through the `idea-ext` plugin |
-| Hexagonal modules | `--hexagonal` | yes | `app`, `kernel`, `platform`, and `domain`, `application` and `adapters` modules per feature. `--no-hexagonal` keeps one module. See [Hexagonal modules](#hexagonal-modules) |
-| Convention plugin, asked only without hexagonal modules | `--conventions` | no | `build-logic` with shared Kotlin and ktlint setup, for multi-module projects |
+| Backend modules | `--architecture` | `features` | `features`: `app`, `kernel`, `platform`, and `domain`, `application` and `adapters` modules per feature. `layers`: only `bootstrap`, `api`, `app`, `infrastructure` and `domain`, for mid-sized apps. `single`: one module. `--hexagonal` and `--no-hexagonal` still work and mean `features` and `single`. See [Hexagonal modules](#hexagonal-modules) |
+| Convention plugin, asked only with one module | `--conventions` | no | `build-logic` with shared Kotlin and ktlint setup, for multi-module projects |
 | Dockerfile | `--docker` | yes | A multi-stage build that runs the JAR as a non-root user |
 | GitHub Actions | `--github-actions` | yes | A CI workflow with Actions pinned to commit SHAs |
 | release-please, only with GitHub Actions | `--release-please` | no | A release workflow that keeps a release pull request open, and a `version.txt` that sets the Gradle `version` |
@@ -78,14 +78,18 @@ DaisyUI includes Tailwind, so with `--daisy` the Tailwind question is skipped. T
 
 ### Hexagonal modules
 
-Hexagonal modules are on by default. The script asks for the features:
+Both `features` and `layers` split the backend into hexagonal modules. The script asks for the features, and you may start without any:
 
 | Question | Flag | Default | What you get |
 |---|---|---|---|
-| Features | `--features` | `notes` | A `domain`, `application` and `adapters` module per name in `features/`, such as `--features=catalog,orders`. Lowercase letters and digits. `auth` is taken by sign in |
+| Features | `--features` | none | Example code per name, such as `--features=catalog,orders`: a `domain`, `application` and `adapters` module in `features/` with feature modules, or a package of that name in each module with layers. Lowercase letters and digits. `auth` is taken by sign in. Without features you get the modules with their shared code and tests, ready for your first feature |
 | Main aggregate of each feature | `--aggregate-<feature>` | The name without a trailing `s`, capitalized | The aggregate, a port named as its plural, the `Create` and `List` use cases, routes at `/api/<feature>` and a page at `/<feature>`, such as `--aggregate-catalog=Product` |
 
-`app` is the only starter: `Application.kt` starts Ktor and `Wiring.kt` picks an adapter for every port. `kernel` holds `DomainException` and has no dependencies, and `platform` holds settings, errors and the database. With `--auth`, sign in is a feature of its own in `features/auth`. Every feature gets an in-memory adapter, and an Exposed one when you chose Postgres. Use case tests, an `ApplicationTest` and an `ArchitectureTest` that checks the layer rules with Konsist come with it. [Hexagonal modules](hexagonal-modules.md) explains the layers, how a request flows through them, and how to add a feature.
+With feature modules, `app` is the only starter: `Application.kt` starts Ktor and `Wiring.kt` picks an adapter for every port. `kernel` holds `DomainException` and has no dependencies, and `platform` holds settings, errors and the database. With `--auth`, sign in is a feature of its own in `features/auth`.
+
+With `--architecture=layers`, there are five modules and no feature modules: `bootstrap` starts Ktor and holds the settings and `Wiring.kt`, `api` the routes, `app` the use cases, `infrastructure` the adapters and `domain` the entities and ports. Each feature, `auth` included, is a package in every module.
+
+Every feature gets an in-memory adapter, and an Exposed one when you chose Postgres. Use case tests, an `ApplicationTest` and an `ArchitectureTest` that checks the layer rules with Konsist come with it. [Hexagonal modules](hexagonal-modules.md) explains the layers, how a request flows through them, and how to add a feature.
 
 ### Try the main branch
 
