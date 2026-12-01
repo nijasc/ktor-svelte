@@ -1,4 +1,4 @@
-# ktor-svelte 1.10.0
+# ktor-svelte 1.10.1
 
 > Ship a Ktor API and a SvelteKit frontend as one app: one JAR, one port, and a TypeScript client that matches your routes.
 
@@ -718,7 +718,7 @@ In `build.gradle.kts`:
 <!-- x-release-please-start-version -->
 ```kotlin
 plugins {
-    id("io.github.nijasc.ktor-svelte") version "1.10.0"
+    id("io.github.nijasc.ktor-svelte") version "1.10.1"
 }
 ```
 <!-- x-release-please-end -->
@@ -806,7 +806,7 @@ The Gradle plugin adds the runtime for you. If you only want the library, withou
 
 <!-- x-release-please-start-version -->
 ```kotlin
-implementation("io.github.nijasc:ktor-svelte-server:1.10.0")
+implementation("io.github.nijasc:ktor-svelte-server:1.10.1")
 ```
 <!-- x-release-please-end -->
 
@@ -821,7 +821,7 @@ To keep Kotlin, Ktor and ktor-svelte on versions that are tested together, impor
 dependencyResolutionManagement {
     versionCatalogs {
         create("ktorSvelte") {
-            from("io.github.nijasc:ktor-svelte-catalog:1.10.0")
+            from("io.github.nijasc:ktor-svelte-catalog:1.10.1")
         }
     }
 }
@@ -10333,6 +10333,8 @@ Then open Ktor's port, not Vite's: `http://localhost:8080`. In IntelliJ, this is
 
 A restart loses anything your app keeps in memory. Stopping the task stops all three processes.
 
+`svelteDevAll` skips the production frontend build: Vite serves the frontend, so `svelteBuild` and `svelteBundle` only run when another task, such as `jar`, needs them. If Vite stops on its own, the task fails with Vite's exit code, and says so when Bun or another tool crashed.
+
 ## The ready banner
 
 Once the app is listening, it prints the links you need, so they do not get lost in the output:
@@ -15503,6 +15505,11 @@ Run `./gradlew svelteDoctor` first: it checks the frontend setup and lists most 
 - **Cause:** ktor-svelte hides the package manager and Vite output while it succeeds and prints all of it when it fails, above this message. The real error is there.
 - **Fix:** to see the output every time, add `-Psvelte.verbose=true`.
 
+### Bun crashed with a segmentation fault
+
+- **Cause:** a bug in Bun itself, not in your code. Bun prints `oh no: Bun has crashed` and a `bun.report` link, and ktor-svelte names the Bun version and repeats that link in the error. It shows up most often in long `vite build` runs on Windows.
+- **Fix:** run the task again, which usually works. If it keeps crashing, pin another Bun with `svelte { bunVersion = "..." }`, or switch tools with `svelte { packageManager = ... }`. `svelteDevAll` does not run `vite build` at all, so a crash there comes from Vite's dev server.
+
 ## Startup
 
 ### ktor-svelte found no frontend build
@@ -15797,6 +15804,7 @@ What each release was built and tested with, read from the release's tagged sour
 
 | ktor-svelte | Ktor | Kotlin | JVM | Gradle tested | SvelteKit |
 |---|---|---|---|---|---|
+| 1.10.1 | 3.6+ (tested 3.6.2) | 2.3+ (built with 2.4.21) | 17+ | 8.14.6, 9.9.3 | 3.x (tested 3.1.1) |
 | 1.10.0 | 3.6+ (tested 3.6.2) | 2.3+ (built with 2.4.21) | 17+ | 8.14.6, 9.9.3 | 3.x (tested 3.1.1) |
 | 1.9.0 | 3.6+ (tested 3.6.1) | 2.3+ (built with 2.4.21) | 17+ | 8.14.6, 9.9.2 | 3.x (tested 3.1.1) |
 | 1.8.0 | 3.6+ (tested 3.6.1) | 2.3+ (built with 2.4.21) | 17+ | 8.14.6, 9.9.2 | 3.x (tested 3.1.1) |
