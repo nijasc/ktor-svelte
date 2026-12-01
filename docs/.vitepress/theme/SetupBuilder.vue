@@ -1499,11 +1499,14 @@ button:focus-visible,
     display: flex;
     justify-content: space-between;
     align-items: center;
+    gap: 12px;
     font-size: 13px;
     color: var(--vp-c-text-2);
 }
 
 .command-head button {
+    flex-shrink: 0;
+    white-space: nowrap;
     padding: 2px 10px;
     border: 1px solid var(--vp-c-divider);
     border-radius: 6px;
