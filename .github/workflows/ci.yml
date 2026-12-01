@@ -268,7 +268,7 @@ jobs:
         run: |
           repository="$PWD"
           cd "$RUNNER_TEMP"
-          java "$repository/scripts/Setup.java" "--local-build=$repository" --dry-run --yes --name=preview --auth | tee preview.log
+          java "$repository/scripts/Setup.java" "--local-build=$repository" --dry-run --yes --name=preview --features=notes --auth | tee preview.log
           if java "$repository/scripts/Setup.java" "--local-build=$repository" --dry-run --yes --name=platform > reserved.log 2>&1; then exit 1; fi
           grep -q "cannot be called platform" reserved.log
           grep -q "Nothing was written" preview.log
