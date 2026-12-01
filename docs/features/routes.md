@@ -106,7 +106,13 @@ export const load: PageLoad = ({ url }) => ({ query: readQuery(url, _query) });
 
 Its route then takes a `query` option, typed from that declaration. It comes after the parameters, if the page has any:
 
-```svelte
+```svelte no-check
+<script lang="ts">
+    import { routes } from '#routes';
+
+    let { note } = $props();
+</script>
+
 <a href={routes.notes({ query: { search: 'shopping', sort: 'newest' } })}>Shopping notes</a>
 <a href={routes.notesId({ id: note.id }, { query: { tab: 'history' } })}>History</a>
 ```
