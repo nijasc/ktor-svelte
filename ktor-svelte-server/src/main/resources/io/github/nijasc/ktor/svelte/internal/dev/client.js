@@ -998,6 +998,8 @@ const panelStyles = `
 .panel[hidden] { display: none; }
 .head { position: sticky; top: 0; display: flex; justify-content: space-between; padding: 8px 10px; background: #2b2650; font-family: system-ui, sans-serif; }
 .head button { border: 0; background: none; color: #bbb; cursor: pointer; font: inherit; }
+.head .dashboard { margin-right: 6px; color: #9ecbff; text-decoration: none; }
+.head .dashboard:hover { text-decoration: underline; }
 .row { display: grid; grid-template-columns: 52px 1fr 40px 64px 60px auto; gap: 8px; padding: 4px 10px; border-top: 1px solid #2b2650; }
 .tools { display: flex; gap: 6px; }
 .tools button { padding: 0 4px; border: 1px solid #4a447a; border-radius: 4px; background: none; color: #ccc; font: inherit; cursor: pointer; }
@@ -1406,7 +1408,8 @@ function startPanel() {
         <section class="panel" hidden aria-label="API requests">
             <div class="head">
                 <strong>API requests</strong>
-                <span><button type="button" class="save" title="Save the calls this page made, with their answers, as fixtures for frontend tests">Save fixtures</button>
+                <span><a class="dashboard" href="/_ktor-svelte/dev" target="_blank" rel="noopener" title="Open the dev dashboard with every dev feature in a new tab">Dashboard</a>
+                <button type="button" class="save" title="Save the calls this page made, with their answers, as fixtures for frontend tests">Save fixtures</button>
                 <button type="button" class="clear">Clear</button>
                 <button type="button" class="clear-site" title="Clear the cookies, storage, caches and service workers of this app in this browser, then reload">Clear site data</button></span>
             </div>

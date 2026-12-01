@@ -1,5 +1,7 @@
 package io.github.nijasc.ktor.svelte.internal.dev
 
+import io.github.nijasc.ktor.svelte.internal.DeclaredEnvironment
+import io.github.nijasc.ktor.svelte.internal.DeclaredVariable
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
@@ -133,8 +135,10 @@ internal fun environmentJson(
     variables: Map<String, String>,
     properties: Map<String, String>,
     sensitive: Set<String>,
+    declared: List<DeclaredVariable> = emptyList(),
 ): JsonObject =
     buildJsonObject {
+        put("declared", declaredJson(declared, variables, sensitive))
         putJsonArray("groups") {
             listOf("Config" to config, "Environment variables" to variables, "System properties" to properties).forEach { (title, values) ->
                 addJsonObject {
@@ -166,7 +170,14 @@ internal fun Route.devEnvironmentRoute(
         }
         call.response.header(HttpHeaders.CacheControl, "no-store")
         val properties = System.getProperties().stringPropertyNames().associateWith { System.getProperty(it).orEmpty() }
-        val json = environmentJson(configSettings(config()), System.getenv(), appProperties(properties), sensitive.names)
+        val json =
+            environmentJson(
+                configSettings(config()),
+                System.getenv(),
+                appProperties(properties),
+                sensitive.names,
+                DeclaredEnvironment.variables(),
+            )
         call.respondText(json.toString(), ContentType.Application.Json)
     }
 }

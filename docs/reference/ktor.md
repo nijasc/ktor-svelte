@@ -250,7 +250,7 @@ See [Dev workflow](../guide/dev-workflow.md).
 | `dev.mode` | `DevMode.Auto` | `Auto` follows Ktor's development mode. `Always` and `Never` force it |
 | `dev.allowRemote` | `false` | Lets other machines use the dev proxy, and lets `dev.url` point at another machine |
 | `dev.slowApiCall` | `500.milliseconds` | Logs API calls that take longer than this in development. `null` turns it off |
-| `dev.panel` | `true` | Shows the [dev panel](../guide/dev-workflow.md#the-dev-panel) of recent API calls, with status, timing and validation errors, on pages proxied from Vite |
+| `dev.panel` | `true` | Shows the [dev panel](../guide/dev-workflow.md#the-dev-panel) of recent API calls, with status, timing and validation errors, on pages proxied from Vite, and serves the [dev dashboard](../guide/dev-workflow.md#dev-dashboard) at `/_ktor-svelte/dev` |
 | `dev.browserLogs` | `true` | Sends browser console output, uncaught errors and unhandled rejections from pages proxied from Vite to the app's log |
 | `dev.refreshAfterRestart` | `true` | After the app restarts in development, open pages rerun their `load` functions, so a Kotlin change shows up without a manual reload |
 | `dev.errorOverlay` | `true` | Shows the Kotlin exception of a failed API call in the browser, in development. Needs `dev.panel` |

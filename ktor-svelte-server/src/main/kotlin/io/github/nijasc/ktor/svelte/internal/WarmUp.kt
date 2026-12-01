@@ -24,10 +24,18 @@ internal class WarmUpResult(
 )
 
 internal class WarmUp(
-    private val paths: List<String>,
+    val paths: List<String>,
 ) {
     @Volatile
     var done: Boolean = paths.isEmpty()
+        private set
+
+    @Volatile
+    var results: List<WarmUpResult> = emptyList()
+        private set
+
+    @Volatile
+    var millis: Long? = null
         private set
 
     suspend fun run(
@@ -42,11 +50,14 @@ internal class WarmUp(
                 return
             }
             val started = System.currentTimeMillis()
-            val results = paths.map { call(it) }
-            results.filter { it.problem != null }.forEach { result ->
+            val answers = paths.map { call(it) }
+            answers.filter { it.problem != null }.forEach { result ->
                 application.log.warn("ktor-svelte: warm-up call GET ${result.path} ${result.problem}")
             }
-            application.log.info(warmUpLine(results, System.currentTimeMillis() - started))
+            val took = System.currentTimeMillis() - started
+            results = answers
+            millis = took
+            application.log.info(warmUpLine(answers, took))
         } finally {
             done = true
         }
