@@ -249,6 +249,7 @@ const sections = [];
 const byId = new Map();
 let current = null;
 let timer = null;
+let polling = false;
 
 function defineSection(definition) {
     sections.push(definition);
@@ -303,6 +304,8 @@ function startStreams() {
         setLive();
         if (wasDown) {
             state.restarted = false;
+            state.migrations = null;
+            state.frontend = null;
             void loadConfig().then(() => current?.refresh?.());
         }
         scheduleRequests();
@@ -315,6 +318,7 @@ function startStreams() {
     };
     requests.onmessage = (event) => {
         const entry = JSON.parse(event.data);
+        if (state.clearedAt && entry.at <= state.clearedAt) return;
         entry.seq = ++requestSeq;
         state.requests.push(entry);
         if (state.requests.length > KEPT_REQUESTS) state.requests.shift();
@@ -454,7 +458,13 @@ function show(id) {
 function startTimer() {
     stopTimer();
     if (!current?.every || document.hidden) return;
-    timer = setInterval(() => void current.refresh?.({ quiet: true }), current.every);
+    timer = setInterval(() => {
+        if (polling) return;
+        polling = true;
+        Promise.resolve(current.refresh?.({ quiet: true })).finally(() => {
+            polling = false;
+        });
+    }, current.every);
 }
 
 function stopTimer() {
@@ -667,6 +677,7 @@ defineSection({
                 this,
                 this.pause,
                 button('Clear', () => {
+                    state.clearedAt = state.requests.at(-1)?.at ?? Date.now();
                     state.requests = [];
                     this.selected = null;
                     this.draw();

@@ -14,6 +14,7 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.response.header
+import io.ktor.server.response.respond
 import io.ktor.server.response.respondText
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.get
@@ -78,6 +79,11 @@ internal fun Route.devDashboardRoutes(
         call.response.header("Content-Security-Policy", DASHBOARD_POLICY)
         call.response.header("Referrer-Policy", "no-referrer")
         call.respondText(dashboardPage, ContentType.Text.Html)
+    }
+    get("$DEV_DASHBOARD_PATH/") {
+        if (refusedRemote(call, allowRemote)) return@get
+        call.response.header(HttpHeaders.Location, DEV_DASHBOARD_PATH)
+        call.respond(HttpStatusCode.PermanentRedirect)
     }
     get(DEV_DASHBOARD_SCRIPT_PATH) {
         if (refusedRemote(call, allowRemote)) return@get
@@ -246,8 +252,8 @@ internal fun declaredJson(
                 put("type", variable.type)
                 put("required", variable.required)
                 put("secret", variable.secret)
-                variable.default?.takeUnless { variable.secret }?.let { put("default", it) }
-                variable.example?.takeUnless { variable.secret }?.let { put("example", it) }
+                variable.default?.takeUnless { variable.secret }?.let { put("default", maskedSetting(variable.name, it, sensitive).value) }
+                variable.example?.takeUnless { variable.secret }?.let { put("example", maskedSetting(variable.name, it, sensitive).value) }
                 put("set", value != null)
                 if (value != null) {
                     val shown =

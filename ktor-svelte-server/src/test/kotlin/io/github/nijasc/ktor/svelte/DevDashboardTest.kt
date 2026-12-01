@@ -82,7 +82,7 @@ class DevDashboardTest {
     @Test
     fun `other machines get no dashboard and none of its data`() =
         app {
-            listOf("", "/dashboard.js", "/config", "/app", "/frontend").forEach { suffix ->
+            listOf("", "/", "/dashboard.js", "/config", "/app", "/frontend").forEach { suffix ->
                 val remote = client.get("/_ktor-svelte/dev$suffix") { header(HttpHeaders.XForwardedFor, "203.0.113.9") }
                 assertEquals(HttpStatusCode.Forbidden, remote.status, suffix)
             }
@@ -322,6 +322,26 @@ class DevDashboardTest {
         assertEquals("postgres://app:***@db/app", rows[2].getValue("value").jsonPrimitive.content)
         assertTrue(rows[2].getValue("required").jsonPrimitive.boolean)
     }
+
+    @Test
+    fun `defaults and examples of secret-looking variables are hidden too`() {
+        val declared =
+            listOf(
+                DeclaredVariable("DB_PASSWORD", "Database password", "text", false, "devpass", null, false),
+                DeclaredVariable("DATABASE_URL", "JDBC URL", "text", true, null, "postgres://app:pw@db/app", false),
+            )
+        val rows = declaredJson(declared, emptyMap(), emptySet()).map { it.jsonObject }
+        assertEquals("***", rows[0].getValue("default").jsonPrimitive.content)
+        assertEquals("postgres://app:***@db/app", rows[1].getValue("example").jsonPrimitive.content)
+    }
+
+    @Test
+    fun `a trailing slash leads to the dashboard`() =
+        app {
+            val response = createClient { followRedirects = false }.get("/_ktor-svelte/dev/")
+            assertEquals(HttpStatusCode.PermanentRedirect, response.status)
+            assertEquals("/_ktor-svelte/dev", response.headers[HttpHeaders.Location])
+        }
 
     @Test
     fun `the environment view starts with the declared variables`() =
