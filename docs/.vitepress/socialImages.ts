@@ -137,7 +137,7 @@ text { font-family: Arial, 'DejaVu Sans', sans-serif; }
 </defs>
 <rect width="${width}" height="${height}" fill="#1b1b1f"/>
 <rect width="16" height="${height}" fill="url(#brand)"/>
-<circle cx="1080" cy="96" r="44" fill="url(#brand)"/>
+<g transform="translate(1036 52) scale(2.75)"><rect width="32" height="32" rx="7" fill="#09090b" stroke="#3f3f46" stroke-width="0.5"/><g transform="translate(16 16) rotate(-45) translate(-8 -8)" fill="#fafafa"><path d="M0 0H16V5H7V8H0Z"/><path d="M0 11H10V8H16V16H0Z"/></g></g>
 <text x="96" y="108" class="site">${escapeXml(siteLabel)}</text>
 ${page.section ? `<text x="96" y="180" class="section">${escapeXml(page.section.toUpperCase())}</text>` : ''}
 ${titleText}

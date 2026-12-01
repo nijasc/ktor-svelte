@@ -106,7 +106,9 @@ Some things still need a person. Check them before changing the dev proxy:
 
 ## Brand
 
-The ktor-svelte colors mix Kotlin and SvelteKit: Kotlin violet `#7f52ff`, Kotlin magenta `#c711e1` and Svelte orange `#ff3e00`, as one gradient in that order. The favicon the runtime serves (`ktor-svelte-server/src/main/resources/.../internal/assets/favicon/`), the docs logo (`docs/public/logo.svg`), the docs colors in `docs/.vitepress/theme/custom.css` and the social preview images all use it. Links and buttons use darker or lighter magentas from the middle of the gradient, so text keeps a contrast of at least 4.5:1. When you change the icon, edit `favicon.svg` and render the PNG and ICO files from it.
+The ktor-svelte colors mix Kotlin and SvelteKit: Kotlin violet `#7f52ff`, Kotlin magenta `#c711e1` and Svelte orange `#ff3e00`, as one gradient in that order. The docs colors in `docs/.vitepress/theme/custom.css` and the accent bar of the social preview images use it. Links and buttons use darker or lighter magentas from the middle of the gradient, so text keeps a contrast of at least 4.5:1.
+
+The icon itself is monochrome: a white mark on a near-black tile. The favicon the runtime serves (`ktor-svelte-server/src/main/resources/.../internal/assets/favicon/`), the docs logo and favicon (`docs/public/logo.svg`) and the mark on the social preview images (`docs/.vitepress/socialImages.ts`) all show it. When you change the icon, edit `favicon.svg`, render the PNG and ICO files from it, copy it to `docs/public/logo.svg` and update the mark in `socialImages.ts`.
 
 ## Docs site
 
