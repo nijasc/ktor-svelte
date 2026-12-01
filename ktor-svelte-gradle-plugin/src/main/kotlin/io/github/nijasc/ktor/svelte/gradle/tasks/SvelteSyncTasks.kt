@@ -6,6 +6,7 @@ import io.github.nijasc.ktor.svelte.gradle.DocLink
 import io.github.nijasc.ktor.svelte.gradle.libraries.APP_STATIC_DIR
 import io.github.nijasc.ktor.svelte.gradle.libraries.CLIENT_HOOKS
 import io.github.nijasc.ktor.svelte.gradle.libraries.COMPONENTS_DIR
+import io.github.nijasc.ktor.svelte.gradle.libraries.DEFAULT_ROUTES_IMPORT
 import io.github.nijasc.ktor.svelte.gradle.libraries.ERROR_ROUTE
 import io.github.nijasc.ktor.svelte.gradle.libraries.FONT_PACKAGE_VERSION
 import io.github.nijasc.ktor.svelte.gradle.libraries.GENERATED_DIR
@@ -22,6 +23,7 @@ import io.github.nijasc.ktor.svelte.gradle.libraries.iconSources
 import io.github.nijasc.ktor.svelte.gradle.libraries.kotlinFiles
 import io.github.nijasc.ktor.svelte.gradle.libraries.readMessages
 import io.github.nijasc.ktor.svelte.gradle.libraries.rootLayout
+import io.github.nijasc.ktor.svelte.gradle.libraries.routesImportFrom
 import io.github.nijasc.ktor.svelte.gradle.libraries.runtimeProperties
 import io.github.nijasc.ktor.svelte.gradle.libraries.samePixels
 import io.github.nijasc.ktor.svelte.gradle.libraries.scanRoutes
@@ -148,8 +150,10 @@ public abstract class SvelteLibraryTask : SvelteToolTask() {
         val current = spec.get()
         current.validate()
         val catalog = current.i18n?.let { readMessages(messagesDirectory.get().asFile, it.locales) }
-        val routes = if (current.routes) scanRoutes(routesDirectory.get().asFile) else null
-        return frontendFiles(current, catalog, frontend.resolve(USER_VITE_CONFIG).isFile, routes).filterNot { (path, _) ->
+        val routesFolder = if (current.routes) routesDirectory.get().asFile else null
+        val routes = routesFolder?.let(::scanRoutes)
+        val routesImport = routesFolder?.let { routesImportFrom(frontend, it) } ?: DEFAULT_ROUTES_IMPORT
+        return frontendFiles(current, catalog, frontend.resolve(USER_VITE_CONFIG).isFile, routes, routesImport).filterNot { (path, _) ->
             val yoursWins = path == ERROR_ROUTE || (path == CLIENT_HOOKS && !current.toasts)
             yoursWins && !frontend.resolve(path).isOwnedByPlugin()
         }

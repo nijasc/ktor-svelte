@@ -34,6 +34,7 @@ internal const val DEFAULT_NAV_ORDER = 100
 private val NAV_EXPORT = Regex("""export\s+const\s+_nav\s*=\s*\{([^}]*)}""")
 private val NAV_PROPERTY = Regex("""(\w+)\s*:\s*('(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|-?\d+|true|false)\s*(?:,|$)""")
 private val NAV_FILES = listOf("+page.ts", "+page.js")
+private val QUERY_EXPORT = Regex("""export\s+const\s+_query\s*[=:]""")
 
 internal fun navMeta(
     source: String,
@@ -77,6 +78,7 @@ internal data class FrontendRoute(
     val name: String,
     val segments: List<List<RoutePart>>,
     val nav: NavMeta? = null,
+    val query: Boolean = false,
 ) {
     val params: List<RoutePart.Param> get() = segments.flatten().filterIsInstance<RoutePart.Param>()
 }
@@ -130,11 +132,11 @@ internal fun scanRoutes(routesDirectory: File): List<FrontendRoute> {
             .filter { directory -> directory.isDirectory && directory.list().orEmpty().any { PAGE_FILE.matches(it) } }
             .map { directory ->
                 val id = "/" + directory.relativeTo(routesDirectory).invariantSeparatorsPath
+                val file = NAV_FILES.map(directory::resolve).firstOrNull(File::isFile)
+                val source = file?.readText().orEmpty()
                 val declared =
-                    NAV_FILES.map(directory::resolve).firstOrNull(File::isFile)?.let { file ->
-                        navMeta(file.readText(), file.relativeTo(routesDirectory.parentFile ?: routesDirectory).invariantSeparatorsPath)
-                    }
-                routeOf(id).copy(nav = declared)
+                    file?.let { navMeta(source, it.relativeTo(routesDirectory.parentFile ?: routesDirectory).invariantSeparatorsPath) }
+                routeOf(id).copy(nav = declared, query = QUERY_EXPORT.containsMatchIn(source))
             }.sortedBy { it.id }
             .toList()
     val clashes = routes.groupBy { it.name }.filterValues { it.size > 1 }
@@ -268,7 +270,7 @@ private val NAV_HELPERS =
     |        .sort((first, second) => first.path.length - second.path.length)
     |        .map(({ known, path }) => ({
     |            title: known.title(),
-    |            href: (route(known.id as RouteId) as (params?: object) => string)(page.params),
+    |            href: route(known.id)(page.params),
     |            current: path === here
     |        }));
     |}
@@ -302,9 +304,10 @@ internal fun routesSource(
     routes: List<FrontendRoute>,
     i18n: I18nSpec?,
     messageKeys: Set<String> = emptySet(),
+    routesImport: String = DEFAULT_ROUTES_IMPORT,
 ): String {
     val ids = routes.joinToString(",\n") { "    ${it.name}: '${it.id.replace("\\", "\\\\").replace("'", "\'")}'" }
-    val builders = routes.joinToString(",\n") { "    ${it.name}: link(routeIds.${it.name})" }
+    val builders = routes.joinToString(",\n") { "    ${it.name}: ${linkCall(it, routesImport)}" }
     val localized = i18n?.strategy == LocaleStrategy.UrlPrefix
     return buildString {
         append("// $GENERATED_MARKER\n")
@@ -315,6 +318,7 @@ internal fun routesSource(
         if (fromI18n.isNotEmpty()) append("import { ${fromI18n.joinToString()} } from './i18n.js';\n")
         append("\nexport const routeIds = {\n$ids\n} as const;\n\n")
         append(ROUTE_TYPES)
+        append(QUERY_HELPERS)
         append(if (localized) LOCALIZED_ROUTE else PLAIN_ROUTE)
         append(ACTIVE_LINKS)
         append("\nexport const routes = {\n$builders\n};\n")
@@ -322,16 +326,120 @@ internal fun routesSource(
     }
 }
 
+internal const val DEFAULT_ROUTES_IMPORT = "../../routes"
+
+internal fun routesImportFrom(
+    frontendDirectory: File,
+    routesDirectory: File,
+): String =
+    runCatching {
+        frontendDirectory
+            .resolve(GENERATED_DIR)
+            .toPath()
+            .toAbsolutePath()
+            .normalize()
+            .relativize(routesDirectory.toPath().toAbsolutePath().normalize())
+            .joinToString("/")
+    }.getOrDefault(DEFAULT_ROUTES_IMPORT)
+
+private fun linkCall(
+    route: FrontendRoute,
+    routesImport: String,
+): String {
+    val withParams = if (route.params.isEmpty()) "" else ", true"
+    if (!route.query) return "link(routeIds.${route.name}$withParams)"
+    val module = quoted(routesImport.trimEnd('/') + route.id.trimEnd('/') + "/+page")
+    return "link<typeof routeIds.${route.name}, QueryOf<(typeof import($module))['_query']>>(routeIds.${route.name}$withParams)"
+}
+
 private val ROUTE_TYPES =
     """
     |export type RouteName = keyof typeof routeIds;
     |
-    |export type RouteArgs<T extends RouteId> =
+    |export type PathArgs<T extends RouteId> =
     |    RouteParams<T> extends Record<string, never>
     |        ? []
     |        : Partial<RouteParams<T>> extends RouteParams<T>
     |          ? [params?: { [K in keyof RouteParams<T>]: RouteParams<T>[K] | number }]
     |          : [params: { [K in keyof RouteParams<T>]: RouteParams<T>[K] | number }];
+    |
+    |export interface LinkOptions<Q> {
+    |    query?: Q;
+    |}
+    |
+    |export type RouteArgs<T extends RouteId, Q = never> = [Q] extends [never]
+    |    ? PathArgs<T>
+    |    : [...PathArgs<T>, options?: LinkOptions<Q>];
+    |
+    |
+    """.trimMargin()
+
+private val QUERY_HELPERS =
+    """
+    |export type QueryField = 'string' | 'number' | 'boolean' | 'string[]' | 'number[]' | readonly [string, ...string[]];
+    |
+    |export type QuerySchema = Record<string, QueryField>;
+    |
+    |type QueryValue<F> = F extends 'string'
+    |    ? string
+    |    : F extends 'number'
+    |      ? number
+    |      : F extends 'boolean'
+    |        ? boolean
+    |        : F extends 'string[]'
+    |          ? string[]
+    |          : F extends 'number[]'
+    |            ? number[]
+    |            : F extends readonly (infer V)[]
+    |              ? V
+    |              : never;
+    |
+    |export type QueryOf<S> = { [K in keyof S]?: QueryValue<S[K]> };
+    |
+    |export function defineQuery<const S extends QuerySchema>(schema: S): S {
+    |    return schema;
+    |}
+    |
+    |function readValue(field: QueryField, values: string[]): unknown {
+    |    const first = values[0];
+    |    const number = (value: string) => (value.trim() === '' ? NaN : Number(value));
+    |    if (typeof field !== 'string') return first !== undefined && field.includes(first) ? first : undefined;
+    |    switch (field) {
+    |        case 'string':
+    |            return first;
+    |        case 'number':
+    |            return first !== undefined && Number.isFinite(number(first)) ? number(first) : undefined;
+    |        case 'boolean':
+    |            return first === 'true' ? true : first === 'false' ? false : undefined;
+    |        case 'string[]':
+    |            return values.length > 0 ? values : undefined;
+    |        case 'number[]': {
+    |            const numbers = values.map(number).filter(Number.isFinite);
+    |            return numbers.length > 0 ? numbers : undefined;
+    |        }
+    |    }
+    |}
+    |
+    |export function readQuery<const S extends QuerySchema>(source: URL | URLSearchParams, schema: S): QueryOf<S> {
+    |    const params = source instanceof URLSearchParams ? source : source.searchParams;
+    |    const query: Record<string, unknown> = {};
+    |    for (const [name, field] of Object.entries(schema)) {
+    |        const value = readValue(field, params.getAll(name));
+    |        if (value !== undefined) query[name] = value;
+    |    }
+    |    return query as QueryOf<S>;
+    |}
+    |
+    |function queryString(query: object | undefined): string {
+    |    const params = new URLSearchParams();
+    |    for (const [name, value] of Object.entries(query ?? {})) {
+    |        for (const item of Array.isArray(value) ? value : [value]) {
+    |            if (item !== undefined && item !== null) params.append(name, String(item));
+    |        }
+    |    }
+    |    const text = params.toString();
+    |    return text ? `?${'$'}{text}` : '';
+    |}
     |
     |
     """.trimMargin()
@@ -347,8 +455,8 @@ private val ACTIVE_LINKS =
     |    below?: boolean;
     |}
     |
-    |export interface RouteLink<T extends RouteId> {
-    |    (...args: RouteArgs<T>): string;
+    |export interface RouteLink<T extends RouteId, Q = never> {
+    |    (...args: RouteArgs<T, Q>): string;
     |    readonly id: T;
     |    isActive(page: CurrentPage, options?: ActiveOptions): boolean;
     |    ariaCurrent(page: CurrentPage, options?: ActiveOptions): 'page' | 'true' | undefined;
@@ -358,11 +466,16 @@ private val ACTIVE_LINKS =
     |    return id.replace(/\/\([^/]+\)/g, '') || '/';
     |}
     |
-    |function link<T extends RouteId>(id: T): RouteLink<T> {
+    |function link<T extends RouteId, Q = never>(id: T, withParams = false): RouteLink<T, Q> {
+    |    const path = route(id);
     |    const own = withoutGroups(id);
     |    const isOpen = (page: CurrentPage) => page.route.id !== null && withoutGroups(page.route.id) === own;
     |    const isAbove = (page: CurrentPage) => own !== '/' && page.route.id !== null && withoutGroups(page.route.id).startsWith(own + '/');
-    |    return Object.assign(route(id), {
+    |    const href = (...args: unknown[]) => {
+    |        const options = (withParams ? args[1] : args[0]) as LinkOptions<object> | undefined;
+    |        return path(withParams ? (args[0] as object | undefined) : undefined) + queryString(options?.query);
+    |    };
+    |    return Object.assign(href as (...args: RouteArgs<T, Q>) => string, {
     |        id,
     |        isActive: (page: CurrentPage, options?: ActiveOptions) => isOpen(page) || (options?.below === true && isAbove(page)),
     |        ariaCurrent: (page: CurrentPage, options?: ActiveOptions) =>
@@ -374,8 +487,8 @@ private val ACTIVE_LINKS =
 
 private val PLAIN_ROUTE =
     """
-    |function route<T extends RouteId>(id: T): (...args: RouteArgs<T>) => string {
-    |    return (...args) => (resolve as (id: string, params?: object) => string)(id, ...args);
+    |function route(id: string): (params?: object) => string {
+    |    return (params) => (resolve as (id: string, params?: object) => string)(id, ...(params === undefined ? [] : [params]));
     |}
     |
     """.trimMargin()
@@ -399,9 +512,9 @@ private val LOCALIZED_ROUTE =
     |        .join('/');
     |}
     |
-    |function route<T extends RouteId>(id: T): (...args: RouteArgs<T>) => string {
-    |    return (...args) => {
-    |        const path = fill(id, args[0] as Record<string, unknown> | undefined);
+    |function route(id: string): (params?: object) => string {
+    |    return (params) => {
+    |        const path = fill(id, params as Record<string, unknown> | undefined);
     |        return (resolve as (pathname: string) => string)(path ? `${'$'}{getLocale()}/${'$'}{path}` : getLocale());
     |    };
     |}

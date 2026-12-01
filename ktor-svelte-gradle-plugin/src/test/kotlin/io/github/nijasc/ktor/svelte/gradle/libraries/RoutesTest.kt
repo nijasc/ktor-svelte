@@ -97,9 +97,9 @@ class RoutesTest {
         assertTrue(source.startsWith("// $GENERATED_MARKER\n"))
         assertContains(source, "import { resolve } from '\$app/paths';")
         assertContains(source, "export const routeIds = {\n    home: '/',\n    notesId: '/notes/[id]'\n} as const;")
-        assertContains(source, "export const routes = {\n    home: link(routeIds.home),\n    notesId: link(routeIds.notesId)\n};")
+        assertContains(source, "export const routes = {\n    home: link(routeIds.home),\n    notesId: link(routeIds.notesId, true)\n};")
         assertContains(source, "RouteParams<T>[K] | number")
-        assertContains(source, "(resolve as (id: string, params?: object) => string)(id, ...args)")
+        assertContains(source, "(resolve as (id: string, params?: object) => string)(id, ...(params === undefined ? [] : [params]))")
         assertFalse(source.contains("getLocale"))
         assertEquals(
             source,
@@ -130,6 +130,73 @@ class RoutesTest {
         assertEquals(listOf("page", null, "true", null), results["ariaCurrent"])
         assertEquals(listOf("/(app)/notes", "/(app)/notes/[id]"), results["stillBuildsUrls"])
         assertEquals("/(app)/notes/[id]", results["id"])
+    }
+
+    @Test
+    fun `a page that exports _query gets typed query options from its own declaration`() {
+        page("search", "+page.ts")
+        dir.resolve("search/+page.ts").writeText("export const _query = defineQuery({ q: 'string' });\n")
+        page("(app)/notes/[id]", "+page.js")
+        dir.resolve("(app)/notes/[id]/+page.js").writeText("export const _query =\n    defineQuery({ tab: ['view', 'edit'] });\n")
+        page("about", "+page.ts")
+        dir.resolve("about/+page.ts").writeText("export const _queryless = 1;\n")
+
+        val routes = scanRoutes(dir)
+        assertEquals(listOf(true, false, true), routes.map { it.query })
+
+        val source = routesSource(routes, null, routesImport = "../../pages")
+        assertContains(
+            source,
+            "search: link<typeof routeIds.search, QueryOf<(typeof import('../../pages/search/+page'))['_query']>>(routeIds.search)",
+        )
+        assertContains(
+            source,
+            "notesId: link<typeof routeIds.notesId, QueryOf<(typeof import('../../pages/(app)/notes/[id]/+page'))['_query']>>" +
+                "(routeIds.notesId, true)",
+        )
+        assertContains(source, "about: link(routeIds.about)")
+        assertContains(source, "export function defineQuery<const S extends QuerySchema>(schema: S): S")
+        assertContains(
+            source,
+            "export function readQuery<const S extends QuerySchema>(source: URL | URLSearchParams, schema: S): QueryOf<S>",
+        )
+    }
+
+    @Test
+    fun `the routes import points from the generated folder to the routes folder`() {
+        val frontend = dir.resolve("frontend")
+        assertEquals("../../routes", routesImportFrom(frontend, frontend.resolve("src/routes")))
+        assertEquals("../../pages", routesImportFrom(frontend, frontend.resolve("src/pages")))
+        assertEquals("../../../app/routes", routesImportFrom(frontend, frontend.resolve("app/routes")))
+    }
+
+    @Test
+    fun `links carry the query and readQuery parses it back by its declaration`() {
+        val bun = locateExecutable("bun")
+        assumeTrue(bun != null, "bun is not on PATH")
+        val routes = listOf(routeOf("/search").copy(query = true), routeOf("/notes/[id]").copy(query = true), routeOf("/about"))
+        val source =
+            routesSource(routes, null)
+                .replace("import { resolve } from '\$app/paths';", "const resolve = (id: string) => id;")
+                .replace("import type { RouteId, RouteParams } from '\$app/types';", ROUTE_TYPE_STUBS)
+        val file = dir.resolve("routes.ts").apply { writeText(source) }
+        val harness = File(checkNotNull(javaClass.getResource("/route-query-harness.ts")).toURI())
+        val process = ProcessBuilder(bun!!.path, harness.path, file.path).redirectErrorStream(true).start()
+        val output = process.inputStream.bufferedReader().readText()
+        assertEquals(true, process.waitFor(60, TimeUnit.SECONDS), output)
+        assertEquals(0, process.exitValue(), output)
+        val results = JsonSlurper().parseText(output.lines().last { it.startsWith("{") }) as Map<*, *>
+
+        assertEquals("/search", results["plain"])
+        assertEquals("/search", results["emptyQuery"])
+        assertEquals("/search?q=red+shoes+%26+more&page=2&open=true&tags=a&tags=b", results["withQuery"])
+        assertEquals("/notes/[id]?tab=edit", results["withParams"])
+        assertEquals("/about", results["withoutQuery"])
+        assertEquals(
+            mapOf("q" to "red shoes", "page" to 2, "open" to false, "tags" to listOf("a", "b"), "ids" to listOf(1, 3), "sort" to "top"),
+            results["read"],
+        )
+        assertEquals(mapOf("q" to ""), results["readInvalid"])
     }
 
     @Test
