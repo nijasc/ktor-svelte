@@ -154,6 +154,7 @@ To save Actions minutes, CI runs in two sizes.
 
 - **Every pull request and every push to `main`** runs `build (ubuntu-latest)`: `./gradlew check apiCheck` on Linux. Run the local checks above before you open a pull request, since the docs build, the examples, the browser tests and Windows are not part of it.
 - **The release pull request** of release-please, and a run started by hand under Actions, CI, run every job: the build on Linux and Windows, Gradle 8, the examples with each package manager, the browser and dev mode tests, the setup script, the generated client check and the docs. The release pull request is updated after each merge to `main`, so the full suite checks everything that will ship, and a newer update cancels the run before it. Merge it only when all jobs pass.
+- GitHub holds the `pull_request` runs of the release pull request for approval, because `github-actions[bot]` opens it. So the `Release` workflow starts CI and CodeQL on the release branch itself, by hand, each time release-please opens or updates the pull request, and those runs report their checks on its commit. The held runs can be ignored. If one fails because the branch was merged and deleted meanwhile, that failure means nothing.
 
 Within a run, jobs only start when the changes can affect them. `.github/scripts/changed-areas.sh` sorts the changed files into areas, and each job in `ci.yml` checks the areas it needs:
 
@@ -164,7 +165,7 @@ Within a run, jobs only start when the changes can affect them. `.github/scripts
 | setup | `scripts/` | setup script builds |
 | docs | `docs/` | docs site build |
 
-A pull request that only changes Markdown outside `docs/` runs no build at all. The release pull request, pushes to `main`, and pull requests that change `ci.yml` or the script itself count as changing every area. A new push to a pull request cancels its previous run. When you add a folder that a job depends on, add it to the script.
+A pull request that only changes Markdown outside `docs/` runs no build at all. The release pull request, pushes to `main`, and pull requests that change `ci.yml` or the script itself count as changing every area. A new push to a pull request, or a new run by hand on the same branch, cancels its previous run. The browser installs retry up to three times, since the Ubuntu package mirrors they download from sometimes fail. When you add a folder that a job depends on, add it to the script.
 
 Every workflow installs the Bun version in `.bun-version`. A fixed version is downloaded directly; without one, `setup-bun` asks the GitHub API for Bun's releases in every job, and a few merges in a row run into the API rate limit. Raise the version in that file when you update Bun.
 
