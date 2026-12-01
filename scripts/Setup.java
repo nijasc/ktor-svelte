@@ -41,7 +41,10 @@ public class Setup {
     private static final List<String> LICENSES = List.of("none", "MIT", "Apache-2.0", "BSD-3-Clause", "MPL-2.0", "GPL-3.0", "AGPL-3.0");
     private static final Pattern LICENSE_HOLDER = Pattern.compile("[^\\r\\n\\[\\]]+");
     private static final Pattern BRANCH_NAME = Pattern.compile("[A-Za-z0-9][A-Za-z0-9._/-]*");
-    private static final List<String> ARCHITECTURES = List.of("features", "layers", "single");
+    private static final List<String> ARCHITECTURES = List.of("single", "layers", "features");
+    private static final List<String> KOTLIN_KEYWORDS = List.of(
+        "as", "break", "class", "continue", "do", "else", "false", "for", "fun", "if", "in", "interface", "is", "null",
+        "object", "package", "return", "super", "this", "throw", "true", "try", "typealias", "typeof", "val", "var", "when", "while");
     private static final List<String> FEATURE_MODULES = List.of("app", "features", "kernel", "platform");
     private static final List<String> LAYER_MODULES = List.of("bootstrap", "api", "app", "infrastructure", "domain");
     private static final List<String> RESERVED_FEATURES = List.of("app", "auth", "build", "features", "frontend", "gradle", "platform", "src");
@@ -207,6 +210,7 @@ public class Setup {
         next.add("cd " + name);
         if (database) next.add("docker compose up -d");
         next.add((WINDOWS ? "gradlew.bat" : "./gradlew") + " svelteDevAll");
+        if (hexagon != null) UI.diagram(moduleDiagram(hexagon, auth));
         UI.done(name, System.nanoTime() - started, next,
             "Then open http://localhost:8080. In IntelliJ, open the folder and run the " + (hexagon != null ? hexagon.starter() + ": Dev" : "Dev") + " configuration.");
         if (openIdea) openInIntellij(idea, directory);
@@ -285,10 +289,10 @@ public class Setup {
             if (flags.containsKey("no-hexagonal") || "false".equals(flags.get("hexagonal"))) flags.put("architecture", "single");
             else if (flags.containsKey("hexagonal")) flags.put("architecture", "features");
         }
-        return choose("architecture",
-            "Backend modules: features (app, kernel, platform, and domain, application and adapters modules per feature), "
-                + "layers (bootstrap, api, app, infrastructure and domain) or single (one module)?",
-            ARCHITECTURES);
+        return choose("architecture", "Backend modules", ARCHITECTURES, List.of(
+            "single    one module, for small apps",
+            "layers    bootstrap, api, app, infrastructure and domain, for mid-sized apps",
+            "features  a module per feature, for large apps"), ARCHITECTURES.indexOf("features"));
     }
 
     private Hexagon askHexagon(boolean auth, boolean layered) throws IOException {
@@ -297,13 +301,18 @@ public class Setup {
         List<String> names = answer.isEmpty() || answer.equals("none") ? List.of() : Arrays.asList(answer.split(","));
         if (names.stream().distinct().count() != names.size()) throw new SetupException("Each feature needs its own name.");
         for (String feature : names) {
+            if (KOTLIN_KEYWORDS.contains(feature)) {
+                throw new SetupException("A feature cannot be called " + feature + ", because it is a Kotlin keyword. Pick another name.");
+            }
             if ((layered ? RESERVED_LAYER_FEATURES : RESERVED_FEATURES).contains(feature)) {
                 throw new SetupException("A feature cannot be called " + feature + (feature.equals("auth") ? ". Sign in is its own feature when you add it." : ". Pick another name."));
             }
         }
         List<Feature> features = new ArrayList<>();
         for (String feature : names) {
-            String aggregate = ask("aggregate-" + feature, "Main aggregate of " + feature, defaultAggregate(feature), AGGREGATE, "Use a class name such as Order.");
+            String aggregate = flags.containsKey("aggregate-" + feature)
+                ? ask("aggregate-" + feature, "Main aggregate of " + feature, defaultAggregate(feature), AGGREGATE, "Use a class name such as Order.")
+                : defaultAggregate(feature);
             if (features.stream().anyMatch(other -> other.aggregate().equals(aggregate))) {
                 throw new SetupException("Two features cannot both have an aggregate called " + aggregate + ".");
             }
@@ -311,6 +320,19 @@ public class Setup {
             features.add(new Feature(feature, aggregate));
         }
         return new Hexagon(features, layered);
+    }
+
+    private static List<String> moduleDiagram(Hexagon hexagon, boolean auth) {
+        if (hexagon.layered()) {
+            return List.of(
+                "bootstrap -> api -> app -> domain",
+                "bootstrap -> infrastructure -> domain");
+        }
+        List<String> features = new ArrayList<>(featureNames(hexagon, auth));
+        String names = features.isEmpty() ? "<feature>" : String.join(", ", features);
+        return List.of(
+            "app -> features/{" + names + "}/adapters -> application -> domain -> kernel",
+            "adapters -> platform -> kernel");
     }
 
     private Railway askRailway(boolean releasePlease) throws IOException {
@@ -399,6 +421,10 @@ public class Setup {
     }
 
     private String choose(String flag, String question, List<String> options) throws IOException {
+        return choose(flag, question, options, options, 0);
+    }
+
+    private String choose(String flag, String question, List<String> options, List<String> labels, int fallback) throws IOException {
         if (flags.containsKey(flag)) {
             String value = flags.get(flag);
             if (!options.contains(value)) throw new SetupException("--" + flag + " must be one of " + options + ".");
@@ -406,21 +432,21 @@ public class Setup {
             return value;
         }
         if (acceptDefaults || options.size() == 1) {
-            UI.answered(question, options.get(0), 0);
-            return options.get(0);
+            UI.answered(question, options.get(fallback), 0);
+            return options.get(fallback);
         }
         if (KEYS.available()) {
-            String picked = UI.menu(question, options, KEYS);
+            String picked = options.get(labels.indexOf(UI.menu(question, labels, KEYS, fallback)));
             UI.answered(question, picked, options.size() + 1);
             return picked;
         }
-        UI.choices(question, options);
+        UI.choices(question, labels, fallback);
         int lines = options.size() + 1;
         while (true) {
-            String answer = prompt(UI.question("Choose a number", "1"));
+            String answer = prompt(UI.question("Choose a number", String.valueOf(fallback + 1)));
             lines++;
             String value = null;
-            if (answer.isEmpty()) value = options.get(0);
+            if (answer.isEmpty()) value = options.get(fallback);
             else if (options.contains(answer)) value = answer;
             else {
                 try {
@@ -562,6 +588,12 @@ public class Setup {
         versions.flyway = catalogVersion(catalog, "flyway");
         versions.ideaExt = catalogVersion(catalog, "ideaExt");
         versions.junit = catalogVersion(catalog, "junit");
+        versions.coroutines = catalog
+            .lines()
+            .filter(line -> line.startsWith("kotlinxCoroutines = "))
+            .findFirst()
+            .map(line -> line.substring(line.indexOf('"') + 1, line.lastIndexOf('"')))
+            .orElse(COROUTINES_FALLBACK);
         return versions;
     }
 
@@ -1021,7 +1053,7 @@ public class Setup {
                 tables.add("UserTable");
             }
         }
-        if (routes.length() > 0) imports.add("io.ktor.server.routing.routing");
+        imports.add("io.ktor.server.routing.routing");
         if (options.database()) imports.add(shared.get("__DATABASE__") + ".configureDatabase");
         String database = options.database()
             ? "    configureDatabase(settings.database" + tables.stream().map(table -> ", " + table).collect(Collectors.joining()) + ")\n"
@@ -1048,7 +1080,7 @@ public class Setup {
             + "    }\n"
             + "    configureErrors()\n"
             + (options.auth() ? "    configureSessions(session)\n" : "")
-            + (routes.length() > 0 ? "\n    routing {\n" + routes + "    }\n" : "")
+            + "\n    routing {\n" + routes + "    }\n"
             + "}\n";
     }
 
@@ -1610,7 +1642,7 @@ public class Setup {
         if (hexagon != null) {
             text.append("junit = \"").append(versions.junit).append("\"\n");
             text.append("konsist = \"").append(KONSIST_VERSION).append("\"\n");
-            if (hexagon.layered()) text.append("kotlinx-coroutines = \"").append(COROUTINES_VERSION).append("\"\n");
+            if (hexagon.layered()) text.append("kotlinx-coroutines = \"").append(versions.coroutines).append("\"\n");
             if (database) text.append("testcontainers = \"").append(TESTCONTAINERS_VERSION).append("\"\n");
         }
         text.append("\n[libraries]\n");
@@ -2292,6 +2324,7 @@ public class Setup {
         String flyway;
         String ideaExt;
         String junit;
+        String coroutines;
         Path localBuild;
         Path wrapperSource;
         boolean mavenLocal;
@@ -2393,10 +2426,10 @@ public class Setup {
             return "  " + cyan(mark) + " " + bold(question) + " " + dim("(" + fallback + ")") + " ";
         }
 
-        void choices(String question, List<String> options) {
+        void choices(String question, List<String> options, int fallback) {
             out.println("  " + cyan(mark) + " " + bold(question));
             for (int index = 0; index < options.size(); index++) {
-                out.println("      " + dim(String.valueOf(index + 1)) + "  " + options.get(index) + (index == 0 ? dim("  default") : ""));
+                out.println("      " + dim(String.valueOf(index + 1)) + "  " + options.get(index) + (index == fallback ? dim("  default") : ""));
             }
         }
 
@@ -2410,10 +2443,10 @@ public class Setup {
             out.println("  " + green(check) + " " + label + dim(" : ") + cyan(value));
         }
 
-        String menu(String question, List<String> options, Keys keys) throws IOException {
+        String menu(String question, List<String> options, Keys keys, int initial) throws IOException {
             String keysHint = unicode ? "↑ ↓ and Enter" : "up, down and Enter";
             out.println("  " + cyan(mark) + " " + bold(question) + " " + dim("(" + keysHint + ")"));
-            int[] selected = {0};
+            int[] selected = {initial};
             drawOptions(options, selected[0]);
             return keys.raw(() -> {
                 while (true) {
@@ -2604,6 +2637,12 @@ public class Setup {
             out.println("  " + symbol + " " + label + "  " + dim(elapsed(System.nanoTime() - started)));
         }
 
+        void diagram(List<String> lines) {
+            out.println();
+            out.println("  " + bold(accent("Modules")));
+            lines.forEach(line -> out.println("    " + dim(line)));
+        }
+
         void done(String name, long nanos, List<String> commands, String after) {
             out.println();
             out.println("  " + green(check) + " " + bold("Created " + name) + " " + dim("in " + elapsed(nanos)));
@@ -2779,7 +2818,7 @@ public class Setup {
     }
 
     private static final String KONSIST_VERSION = "0.18.1";
-    private static final String COROUTINES_VERSION = "1.11.0";
+    private static final String COROUTINES_FALLBACK = "1.11.0";
     private static final String TESTCONTAINERS_VERSION = "2.0.5";
     private static final String MAIN = "main";
     private static final String MAIN_SNAPSHOT = "main-SNAPSHOT";
@@ -2966,12 +3005,14 @@ public class Setup {
         import __KERNEL__.DomainException
         import io.github.nijasc.ktor.svelte.ValidationException
         import io.ktor.http.HttpStatusCode
+        import io.ktor.http.content.OutgoingContent
         import io.ktor.server.application.Application
         import io.ktor.server.application.install
         import io.ktor.server.application.log
         import io.ktor.server.plugins.BadRequestException
         import io.ktor.server.plugins.NotFoundException
         import io.ktor.server.plugins.statuspages.StatusPages
+        import io.ktor.server.request.path
         import io.ktor.server.response.respond
         import kotlinx.serialization.Serializable
 
@@ -3003,6 +3044,11 @@ public class Setup {
                     if (cause is ValidationException) throw cause
                     call.application.log.error("Request failed", cause)
                     call.respond(HttpStatusCode.InternalServerError, Problem("Something went wrong."))
+                }
+                status(HttpStatusCode.NotFound) { status ->
+                    if (content is OutgoingContent.NoContent && call.request.path().startsWith("/api/")) {
+                        call.respond(status, Problem("That does not exist."))
+                    }
                 }
             }
         }
@@ -3956,18 +4002,22 @@ public class Setup {
     private static final String EMPTY_APPLICATION_TEST_KT = """
         import __PLATFORM__.SessionSettings __IF_AUTH__
         import io.ktor.client.request.get
+        import io.ktor.client.statement.bodyAsText
         import io.ktor.http.HttpStatusCode
         import io.ktor.server.testing.testApplication
         import kotlin.test.Test
+        import kotlin.test.assertContains
         import kotlin.test.assertEquals
 
         class ApplicationTest {
             @Test
-            fun `an unknown api path is not found`() =
+            fun `an unknown api path answers with a json problem`() =
                 testApplication {
                     application { app(Wiring.inMemory()) } __IF_SHARED__
                     application { app(Wiring.inMemory(), SessionSettings("a".repeat(32), secureCookie = false)) } __IF_AUTH__
-                    assertEquals(HttpStatusCode.NotFound, client.get("/api/nothing").status)
+                    val response = client.get("/api/nothing")
+                    assertEquals(HttpStatusCode.NotFound, response.status)
+                    assertContains(response.bodyAsText(), "That does not exist.")
                 }
         }
         """;
@@ -3983,6 +4033,7 @@ public class Setup {
         private const val BASE = "__PACKAGE__"
         private val FRAMEWORKS = listOf("io.ktor.", "org.jetbrains.exposed.", "kotlinx.serialization.", "com.zaxxer.", "org.flywaydb.")
         private val DATABASE = listOf("org.jetbrains.exposed.", "com.zaxxer.", "org.flywaydb.")
+        private const val DATABASE_FILE = "Database.kt"
         private val ALLOWED =
             mapOf(
                 "domain" to setOf("domain"),
@@ -4013,6 +4064,15 @@ public class Setup {
             fun `routes never touch the database`() {
                 files.filter { layerOf(it.packageName()) == "api" }.assertFalse { file ->
                     file.importNames().any { name -> DATABASE.any(name::startsWith) }
+                }
+            }
+
+            @Test
+            fun `adapters use no serialization and no ktor outside the database setup`() {
+                files.filter { layerOf(it.packageName()) == "infrastructure" }.assertFalse { file ->
+                    file.importNames().any { name ->
+                        name.startsWith("kotlinx.serialization.") || (name.startsWith("io.ktor.") && file.nameWithExtension != DATABASE_FILE)
+                    }
                 }
             }
 

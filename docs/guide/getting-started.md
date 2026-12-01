@@ -82,8 +82,8 @@ Both `features` and `layers` split the backend into hexagonal modules. The scrip
 
 | Question | Flag | Default | What you get |
 |---|---|---|---|
-| Features | `--features` | none | Example code per name, such as `--features=catalog,orders`: a `domain`, `application` and `adapters` module in `features/` with feature modules, or a package of that name in each module with layers. Lowercase letters and digits. `auth` is taken by sign in. Without features you get the modules with their shared code and tests, ready for your first feature |
-| Main aggregate of each feature | `--aggregate-<feature>` | The name without a trailing `s`, capitalized | The aggregate, a port named as its plural, the `Create` and `List` use cases, routes at `/api/<feature>` and a page at `/<feature>`, such as `--aggregate-catalog=Product` |
+| Features | `--features` | none | Example code per name, such as `--features=catalog,orders`: a `domain`, `application` and `adapters` module in `features/` with feature modules, or a package of that name in each module with layers. Lowercase letters and digits, and not a Kotlin keyword. `auth` is taken by sign in. Without features you get the modules with their shared code and tests, ready for your first feature |
+| Main aggregate of each feature, only as a flag | `--aggregate-<feature>` | The name without a trailing `s`, capitalized | The script does not ask. The aggregate, a port named as its plural, the `Create` and `List` use cases, routes at `/api/<feature>` and a page at `/<feature>`, such as `--aggregate-catalog=Product` |
 
 With feature modules, `app` is the only starter: `Application.kt` starts Ktor and `Wiring.kt` picks an adapter for every port. `kernel` holds `DomainException` and has no dependencies, and `platform` holds settings, errors and the database. With `--auth`, sign in is a feature of its own in `features/auth`.
 
