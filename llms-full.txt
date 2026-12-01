@@ -1,4 +1,4 @@
-# ktor-svelte 1.10.1
+# ktor-svelte 1.10.2
 
 > Ship a Ktor API and a SvelteKit frontend as one app: one JAR, one port, and a TypeScript client that matches your routes.
 
@@ -718,7 +718,7 @@ In `build.gradle.kts`:
 <!-- x-release-please-start-version -->
 ```kotlin
 plugins {
-    id("io.github.nijasc.ktor-svelte") version "1.10.1"
+    id("io.github.nijasc.ktor-svelte") version "1.10.2"
 }
 ```
 <!-- x-release-please-end -->
@@ -806,7 +806,7 @@ The Gradle plugin adds the runtime for you. If you only want the library, withou
 
 <!-- x-release-please-start-version -->
 ```kotlin
-implementation("io.github.nijasc:ktor-svelte-server:1.10.1")
+implementation("io.github.nijasc:ktor-svelte-server:1.10.2")
 ```
 <!-- x-release-please-end -->
 
@@ -821,7 +821,7 @@ To keep Kotlin, Ktor and ktor-svelte on versions that are tested together, impor
 dependencyResolutionManagement {
     versionCatalogs {
         create("ktorSvelte") {
-            from("io.github.nijasc:ktor-svelte-catalog:1.10.1")
+            from("io.github.nijasc:ktor-svelte-catalog:1.10.2")
         }
     }
 }
@@ -4816,6 +4816,7 @@ svelte {
 | You want to | Use |
 |---|---|
 | Link to a page in Svelte | [`routes.notesId({ id })`](#in-svelte) |
+| Link with typed query parameters, and read them back | [`_query`, `readQuery`](#query-parameters) |
 | Highlight the open page in a menu | [`isActive`, `ariaCurrent`](#marking-the-open-page-in-a-menu) |
 | Redirect to a page from Kotlin | [`FrontendRoutes.notesId(id)`](#in-kotlin) |
 | Build a menu, titles and breadcrumbs | [`_nav`, `nav`, `pageTitle`, `breadcrumbs`](#menu-titles-and-breadcrumbs) |
@@ -4847,6 +4848,47 @@ svelte {
 - Since every call goes through `resolve()`, a base path and relative prerender links work as usual, and the same functions work with `goto`.
 
 `routeIds` holds the raw SvelteKit route IDs under the same names, such as `routeIds.notesId` for `/notes/[id]`. Use it to call `resolve()` yourself.
+
+### Query parameters
+
+A page declares the query parameters it understands in its `+page.ts` or `+page.js`, as `_query`:
+
+```ts
+import { defineQuery, readQuery } from '#routes';
+import type { PageLoad } from './$types';
+
+export const _query = defineQuery({
+    search: 'string',
+    page: 'number',
+    archived: 'boolean',
+    labels: 'string[]',
+    sort: ['newest', 'oldest']
+});
+
+export const load: PageLoad = ({ url }) => ({ query: readQuery(url, _query) });
+```
+
+Its route then takes a `query` option, typed from that declaration. It comes after the parameters, if the page has any:
+
+```svelte
+<a href={routes.notes({ query: { search: 'shopping', sort: 'newest' } })}>Shopping notes</a>
+<a href={routes.notesId({ id: note.id }, { query: { tab: 'history' } })}>History</a>
+```
+
+| Type in `_query` | Value in a link and from `readQuery` | In the URL |
+|---|---|---|
+| `'string'` | `string` | `?search=shopping` |
+| `'number'` | `number` | `?page=2` |
+| `'boolean'` | `boolean` | `?archived=true` or `false` |
+| `'string[]'`, `'number[]'` | an array | the name once per value: `?labels=a&labels=b` |
+| A list such as `['newest', 'oldest']` | one of those values | `?sort=newest` |
+
+- Every parameter is optional. A misspelled name, a wrong type or a value that is not in the list is a type error, and so is a `query` on a page that declares no `_query`.
+- `readQuery(url, _query)` takes a `URL` or `URLSearchParams` and returns the same types. It leaves out what is missing or does not fit, such as `?page=abc`, so a hand-edited URL cannot break the page.
+- The values are encoded with `URLSearchParams`, and `undefined` and `null` values are left out.
+- Read the query in a `load` function only where prerendering is off, since a prerendered page has no query at build time. On a prerendered page, read it with `readQuery(page.url, _query)` in the component instead.
+- `svelteSync` picks up a new or removed `_query`, and with `svelteDevAll` that happens as soon as you save.
+- `FrontendRoutes` in Kotlin builds paths only. Add a query there with Ktor's `URLBuilder`.
 
 ### Marking the open page in a menu
 
@@ -15804,6 +15846,7 @@ What each release was built and tested with, read from the release's tagged sour
 
 | ktor-svelte | Ktor | Kotlin | JVM | Gradle tested | SvelteKit |
 |---|---|---|---|---|---|
+| 1.10.2 | 3.6+ (tested 3.6.2) | 2.3+ (built with 2.4.21) | 17+ | 8.14.6, 9.9.3 | 3.x (tested 3.1.1) |
 | 1.10.1 | 3.6+ (tested 3.6.2) | 2.3+ (built with 2.4.21) | 17+ | 8.14.6, 9.9.3 | 3.x (tested 3.1.1) |
 | 1.10.0 | 3.6+ (tested 3.6.2) | 2.3+ (built with 2.4.21) | 17+ | 8.14.6, 9.9.3 | 3.x (tested 3.1.1) |
 | 1.9.0 | 3.6+ (tested 3.6.1) | 2.3+ (built with 2.4.21) | 17+ | 8.14.6, 9.9.2 | 3.x (tested 3.1.1) |
