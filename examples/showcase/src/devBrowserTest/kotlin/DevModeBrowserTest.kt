@@ -706,6 +706,53 @@ class DevModeBrowserTest {
     }
 
     @Test
+    fun `the dev dashboard opens from the dev panel and shows every dev feature in its own section`() {
+        waitFor("the board", 60) { reachBoard(page) }
+        val panel = page.locator("[data-ktor-svelte-panel]")
+        panel.locator(".toggle").click()
+        val dashboard = context.waitForPage { panel.locator(".head .dashboard").click() }
+        dashboard.waitForLoadState()
+        assertThat(dashboard).hasURL(Pattern.compile(".*/_ktor-svelte/dev$"))
+        assertThat(dashboard.locator("#live")).hasText("Live")
+        val heading = dashboard.getByRole(AriaRole.HEADING, Page.GetByRoleOptions().setLevel(1))
+        assertThat(heading).hasText("Overview")
+        assertThat(dashboard.locator(".tile").first()).containsText("Health")
+        val nav = dashboard.getByRole(AriaRole.NAVIGATION)
+        listOf(
+            "Requests" to "Requests",
+            "Performance" to "Performance",
+            "Runtime" to "Memory and threads",
+            "Routes" to "Routes and pages",
+            "Configuration" to "Configuration",
+            "Environment" to "Environment",
+            "Database" to "Database",
+            "Emails" to "Emails",
+            "Frontend" to "Frontend",
+            "Cookies" to "Cookies",
+            "Tools" to "Tools",
+        ).forEach { (link, title) ->
+            nav.getByRole(AriaRole.LINK, Locator.GetByRoleOptions().setName(link)).click()
+            assertThat(heading).hasText(title)
+        }
+
+        dashboard.navigate("/_ktor-svelte/dev#requests")
+        assertThat(dashboard.locator(".req .path").first()).hasText(Pattern.compile("^/api/"))
+        dashboard.locator(".req").first().click()
+        assertThat(dashboard.locator(".detail")).containsText("Server time")
+
+        dashboard.navigate("/_ktor-svelte/dev#database")
+        assertThat(dashboard.locator("table")).containsText("create tables")
+
+        dashboard.navigate("/_ktor-svelte/dev#environment")
+        dashboard.getByLabel("Filter the environment").fill("SHOWCASE_ADMIN_PASSWORD")
+        assertThat(dashboard.locator("details.group[open] tbody tr").first()).containsText("***")
+        assertFalse(ADMIN_PASSWORD in dashboard.locator("main").innerText())
+
+        dashboard.navigate("/_ktor-svelte/dev#config")
+        assertThat(dashboard.locator("tr.changed").first()).isVisible()
+    }
+
+    @Test
     fun `browser errors show up in the dev console`() {
         val marker = "dev-console-marker-${System.nanoTime()}"
         page.navigate("/")

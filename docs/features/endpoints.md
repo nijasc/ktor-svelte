@@ -23,6 +23,8 @@ install(Svelte) {
 | [Status](#status-endpoint) | `/_ktor-svelte/status` | Off | This machine, or [whom you allow](#who-may-see-internal-endpoints) |
 | [Health](#health-endpoint) | `/_ktor-svelte/health` | Off | Everyone |
 | [API docs](#api-docs) | `/api/docs` | Off | Development only, or [whom you allow](#who-may-see-internal-endpoints) |
+| [Dev dashboard](../guide/dev-workflow.md#dev-dashboard) | `/_ktor-svelte/dev` | On while ktor-svelte proxies to Vite | This machine, unless `dev { allowRemote = true }` |
+| [Route table](../guide/dev-workflow.md#route-table) | `/_ktor-svelte/routes` | On in development | This machine |
 
 ## Sitemap and robots.txt
 

@@ -13,6 +13,7 @@ import io.ktor.server.application.log
 import io.ktor.server.application.pluginOrNull
 import io.ktor.server.routing.RoutingRoot
 import io.ktor.server.routing.openapi.OpenApiDocSource
+import io.ktor.util.AttributeKey
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -22,6 +23,7 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
 import java.nio.file.Files
 import java.nio.file.Path
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.io.path.Path
 import kotlin.io.path.absolute
 import kotlin.io.path.createDirectories
@@ -89,6 +91,37 @@ private fun String.normalizeLineEndings(): String = replace("\r\n", "\n")
 internal fun findFrontendRoot(directory: Path): Path? =
     generateSequence(directory.absolute().normalize()) { it.parent }.firstOrNull { it.resolve("package.json").exists() }
 
+internal class TypeScriptRun(
+    val output: String,
+    val at: Long,
+    val succeeded: Boolean,
+    val changed: List<String>,
+    val problem: String?,
+)
+
+private val TypeScriptRunsKey = AttributeKey<ConcurrentHashMap<String, TypeScriptRun>>("KtorSvelteTypeScriptRuns")
+
+internal fun Application.typeScriptRuns(): List<TypeScriptRun> =
+    attributes
+        .getOrNull(TypeScriptRunsKey)
+        ?.values
+        ?.sortedBy { it.output }
+        .orEmpty()
+
+private fun Application.recordTypeScriptRun(
+    output: Path,
+    succeeded: Boolean,
+    changed: List<String> = emptyList(),
+    problem: String? = null,
+) {
+    val runs = attributes.computeIfAbsent(TypeScriptRunsKey) { ConcurrentHashMap() }
+    val name = output.absolute().normalize().toString()
+    runs[name] = TypeScriptRun(name, System.currentTimeMillis(), succeeded, changed, problem)
+}
+
+internal fun typeScriptOutput(configured: String?): Path =
+    Path(configured ?: "${System.getProperty(FRONTEND_DIR_PROPERTY) ?: "frontend"}/src/lib/api")
+
 internal fun readIconNames(apiDirectory: Path): List<String> {
     val file = apiDirectory.resolveSibling("ktor-svelte/icons.json")
     if (!file.exists()) return emptyList()
@@ -131,8 +164,7 @@ internal fun installTypeScriptGeneration(
     }
     if (!enabled || !(application.developmentMode || generateOnly)) return
 
-    val frontendDir = System.getProperty(FRONTEND_DIR_PROPERTY) ?: "frontend"
-    val output = Path(configuredOutput ?: "$frontendDir/src/lib/api")
+    val output = typeScriptOutput(configuredOutput)
 
     fun generatorFor(directory: Path) =
         TypeScriptGenerator(
@@ -168,7 +200,9 @@ private fun generate(
     pageLoads: List<PageLoadSpec> = emptyList(),
 ): Boolean {
     if (findFrontendRoot(output) == null) {
-        application.log.warn("ktor-svelte did not generate TypeScript: no package.json found at or above ${output.absolute()}.")
+        val problem = "no package.json found at or above ${output.absolute()}."
+        application.log.warn("ktor-svelte did not generate TypeScript: $problem")
+        application.recordTypeScriptRun(output, succeeded = false, problem = problem)
         return false
     }
     return try {
@@ -201,6 +235,7 @@ private fun generate(
                 writeIfChanged(output, files) + writeIfChanged(projectDirectory, environmentFile) +
                     writeIfChanged(routesDirectory, pageFiles)
             if (changed.isNotEmpty()) application.log.info("ktor-svelte updated ${changed.joinToString()} in $output")
+            application.recordTypeScriptRun(output, succeeded = true, changed = changed)
             routing?.let { root ->
                 writeIfChanged(
                     ROUTE_SOURCES.parent,
@@ -213,6 +248,7 @@ private fun generate(
         true
     } catch (failure: Exception) {
         application.log.error("ktor-svelte could not generate TypeScript", failure)
+        application.recordTypeScriptRun(output, succeeded = false, problem = failure.message ?: failure.javaClass.simpleName)
         false
     }
 }

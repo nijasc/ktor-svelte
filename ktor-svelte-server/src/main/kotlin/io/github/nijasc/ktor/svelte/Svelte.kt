@@ -31,17 +31,23 @@ import io.github.nijasc.ktor.svelte.internal.assets.SiteFiles
 import io.github.nijasc.ktor.svelte.internal.assets.frontendResourceRoot
 import io.github.nijasc.ktor.svelte.internal.constantGetPaths
 import io.github.nijasc.ktor.svelte.internal.dev.CaughtEmails
+import io.github.nijasc.ktor.svelte.internal.dev.DevDashboardSources
 import io.github.nijasc.ktor.svelte.internal.dev.DevProxy
 import io.github.nijasc.ktor.svelte.internal.dev.DevRequestLog
+import io.github.nijasc.ktor.svelte.internal.dev.FrontendRow
 import io.github.nijasc.ktor.svelte.internal.dev.SlowCallLog
 import io.github.nijasc.ktor.svelte.internal.dev.TypedCookiesKey
 import io.github.nijasc.ktor.svelte.internal.dev.browserLogRoute
 import io.github.nijasc.ktor.svelte.internal.dev.compileErrorsFile
+import io.github.nijasc.ktor.svelte.internal.dev.devAppJson
 import io.github.nijasc.ktor.svelte.internal.dev.devClearSiteDataRoute
 import io.github.nijasc.ktor.svelte.internal.dev.devClientRoutes
+import io.github.nijasc.ktor.svelte.internal.dev.devConfigJson
 import io.github.nijasc.ktor.svelte.internal.dev.devCookieRoutes
+import io.github.nijasc.ktor.svelte.internal.dev.devDashboardRoutes
 import io.github.nijasc.ktor.svelte.internal.dev.devEmailRoutes
 import io.github.nijasc.ktor.svelte.internal.dev.devEnvironmentRoute
+import io.github.nijasc.ktor.svelte.internal.dev.devFrontendJson
 import io.github.nijasc.ktor.svelte.internal.dev.devMigrationsRoute
 import io.github.nijasc.ktor.svelte.internal.dev.devRequestRoutes
 import io.github.nijasc.ktor.svelte.internal.dev.devRuntimeRoute
@@ -64,6 +70,7 @@ import io.github.nijasc.ktor.svelte.internal.installIdempotency
 import io.github.nijasc.ktor.svelte.internal.installRequestIds
 import io.github.nijasc.ktor.svelte.internal.installTransport
 import io.github.nijasc.ktor.svelte.internal.jvmStartIfFirstApplication
+import io.github.nijasc.ktor.svelte.internal.libraryConfig
 import io.github.nijasc.ktor.svelte.internal.onOwn
 import io.github.nijasc.ktor.svelte.internal.recordRouteMetric
 import io.github.nijasc.ktor.svelte.internal.runtimeVersion
@@ -96,7 +103,10 @@ import io.github.nijasc.ktor.svelte.internal.typescript.GuardSpec
 import io.github.nijasc.ktor.svelte.internal.typescript.PreferencesType
 import io.github.nijasc.ktor.svelte.internal.typescript.generatedOperations
 import io.github.nijasc.ktor.svelte.internal.typescript.installTypeScriptGeneration
+import io.github.nijasc.ktor.svelte.internal.typescript.readIconNames
 import io.github.nijasc.ktor.svelte.internal.typescript.sharedHolder
+import io.github.nijasc.ktor.svelte.internal.typescript.typeScriptOutput
+import io.github.nijasc.ktor.svelte.internal.typescript.typeScriptRuns
 import io.github.nijasc.ktor.svelte.internal.validation.SchemaConstraints
 import io.github.nijasc.ktor.svelte.internal.validation.installInputNormalisation
 import io.github.nijasc.ktor.svelte.internal.warmUpBaseUrl
@@ -365,7 +375,9 @@ public val Svelte: ApplicationPlugin<SvelteConfig> =
         if (application.developmentMode && pluginConfig.devConfig.startupTiming) {
             application.onOwn(ApplicationStarted) { startupTiming.modulesEnded = System.currentTimeMillis() }
             application.subscribeWhileRunning(ServerReady, { it === application.environment }) {
-                application.log.info(startupTiming.line(System.currentTimeMillis(), application.startupSteps().toList()))
+                val ready = System.currentTimeMillis()
+                startupTiming.ready = ready
+                application.log.info(startupTiming.line(ready, application.startupSteps().toList()))
             }
         }
         val warmUp = WarmUp(pluginConfig.warmUpPathList)
@@ -454,9 +466,11 @@ public val Svelte: ApplicationPlugin<SvelteConfig> =
             on(ResponseSent) { call -> accessLog.finished(call) }
         }
 
-        val slowApiCall = pluginConfig.devConfig.slowApiCall
-        if (slowApiCall != null && application.developmentMode) {
-            val slowCalls = SlowCallLog(slowApiCall, resolver, sensitive = devRequests?.sensitive)
+        val slowCalls =
+            pluginConfig.devConfig.slowApiCall?.takeIf { application.developmentMode }?.let { threshold ->
+                SlowCallLog(threshold, resolver, sensitive = devRequests?.sensitive, sourceFiles = devRequests?.sourceFiles)
+            }
+        if (slowCalls != null) {
             slowCalls.install(application)
             onCall { call -> slowCalls.started(call) }
             on(ResponseSent) { call -> slowCalls.finished(call) }
@@ -536,6 +550,55 @@ public val Svelte: ApplicationPlugin<SvelteConfig> =
                 devRuntimeRoute(allowRemote)
                 devClearSiteDataRoute(allowRemote)
                 caughtEmails?.let { devEmailRoutes(allowRemote, it) }
+                devDashboardRoutes(
+                    allowRemote,
+                    DevDashboardSources(
+                        config = { devConfigJson(pluginConfig, application.developmentMode) },
+                        app = {
+                            devAppJson(
+                                startupTiming.takeIf { application.developmentMode && pluginConfig.devConfig.startupTiming },
+                                application.startupSteps().toList(),
+                                warmUp,
+                                slowCalls,
+                                store
+                                    .manifest()
+                                    ?.let {
+                                        shadowedPages(
+                                            constantGetPaths(application.plugin(RoutingRoot)),
+                                            it,
+                                            resolver,
+                                        )
+                                    }.orEmpty(),
+                                guards,
+                                permissions?.names.orEmpty(),
+                                currentUserPath,
+                                loginPage,
+                            )
+                        },
+                        frontend = {
+                            devFrontendJson(
+                                application.libraryConfig,
+                                runCatching { readIconNames(typeScriptOutput(pluginConfig.generateTsOutput)) }.getOrDefault(emptyList()),
+                                pluginConfig.generateTs,
+                                application.typeScriptRuns(),
+                                listOf(FrontendRow("main", "/", devUrl, true, store.manifest()?.files?.size)) +
+                                    frontends.map {
+                                        FrontendRow(
+                                            it.config.name,
+                                            it.config.prefix,
+                                            it.devUrl,
+                                            it.devProxy != null,
+                                            it.store
+                                                .manifest()
+                                                ?.files
+                                                ?.size,
+                                        )
+                                    },
+                                compileErrorsFile() != null,
+                            )
+                        },
+                    ),
+                )
                 devRequestRoutes(
                     devRequests,
                     allowRemote,

@@ -13,11 +13,16 @@ import io.ktor.server.request.uri
 import io.ktor.server.routing.RoutingNode
 import io.ktor.server.routing.RoutingRoot
 import io.ktor.util.AttributeKey
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.nanoseconds
 
 private val StartedAt = AttributeKey<Long>("KtorSvelteStartedAt")
+private const val KEPT_SLOW_CALLS = 50
 private val MatchedRoute = AttributeKey<RoutingNode>("KtorSvelteMatchedRoute")
 
 internal class SlowCallLog(
@@ -25,9 +30,16 @@ internal class SlowCallLog(
     private val resolver: RequestResolver,
     private val clock: () -> Long = System::nanoTime,
     private val sensitive: SensitiveFields? = null,
+    private val sourceFiles: SourceFiles? = null,
+    private val wallClock: () -> Long = System::currentTimeMillis,
 ) {
     private val sources = ConcurrentHashMap<RoutingNode, Any>()
     private val unknown = Any()
+    private val kept = ArrayDeque<JsonObject>()
+
+    val thresholdText: String get() = threshold.toString()
+
+    fun recent(): List<JsonObject> = synchronized(kept) { kept.reversed() }
 
     fun install(application: Application) {
         application.subscribeWhileRunning(RoutingRoot.RoutingCallStarted, { it.application === application }) { call ->
@@ -45,6 +57,33 @@ internal class SlowCallLog(
         val took = (clock() - startedAt).nanoseconds
         if (took < threshold) return
         call.application.log.warn(message(call, took))
+        remember(call, took)
+    }
+
+    private fun remember(
+        call: ApplicationCall,
+        took: Duration,
+    ) {
+        val source = call.attributes.getOrNull(MatchedRoute)?.let(::sourceFor)
+        val entry =
+            buildJsonObject {
+                put("method", call.request.httpMethod.value)
+                put("path", sensitive?.maskQuery(call.request.uri) ?: call.request.uri)
+                put("ms", took.inWholeMilliseconds)
+                put("status", call.response.status()?.value)
+                put("at", wallClock())
+                if (source != null) {
+                    putJsonObject("source") {
+                        put("file", source.file)
+                        put("line", source.line)
+                        sourceFiles?.pathOf(source.file)?.let { put("path", it) }
+                    }
+                }
+            }
+        synchronized(kept) {
+            kept.addLast(entry)
+            if (kept.size > KEPT_SLOW_CALLS) kept.removeFirst()
+        }
     }
 
     fun message(

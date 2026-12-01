@@ -36,6 +36,21 @@ internal class StartupTiming(
     var installEnded: Long = installStarted
     var modulesEnded: Long? = null
 
+    @Volatile
+    var ready: Long? = null
+
+    fun totalMillis(ready: Long): Long = ready - (jvmStarted ?: installStarted)
+
+    fun phases(ready: Long): List<StartupStep> {
+        val modulesDone = modulesEnded ?: ready
+        return listOfNotNull(
+            jvmStarted?.let { StartupStep("JVM and your code before install(Svelte)", installStarted - it) },
+            StartupStep("install(Svelte)", installEnded - installStarted),
+            StartupStep("Your code after install(Svelte)", modulesDone - installEnded),
+            (ready - modulesDone).takeIf { modulesEnded != null }?.let { StartupStep("Opening the port", it) },
+        )
+    }
+
     fun line(
         ready: Long,
         steps: List<StartupStep>,
@@ -58,6 +73,6 @@ internal class StartupTiming(
             } else {
                 ""
             }
-        return "ktor-svelte: started in ${took(ready - (jvmStarted ?: installStarted))}: ${phases.joinToString()}.$named"
+        return "ktor-svelte: started in ${took(totalMillis(ready))}: ${phases.joinToString()}.$named"
     }
 }
