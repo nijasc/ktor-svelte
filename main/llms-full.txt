@@ -9965,6 +9965,8 @@ install(Svelte) {
 | [Status](#status-endpoint) | `/_ktor-svelte/status` | Off | This machine, or [whom you allow](#who-may-see-internal-endpoints) |
 | [Health](#health-endpoint) | `/_ktor-svelte/health` | Off | Everyone |
 | [API docs](#api-docs) | `/api/docs` | Off | Development only, or [whom you allow](#who-may-see-internal-endpoints) |
+| [Dev dashboard](https://nijasc.github.io/ktor-svelte/main/guide/dev-workflow#dev-dashboard) | `/_ktor-svelte/dev` | On while ktor-svelte proxies to Vite | This machine, unless `dev { allowRemote = true }` |
+| [Route table](https://nijasc.github.io/ktor-svelte/main/guide/dev-workflow#route-table) | `/_ktor-svelte/routes` | On in development | This machine |
 
 ## Sitemap and robots.txt
 
@@ -10493,6 +10495,8 @@ dev { slowApiCall = 200.milliseconds }
 
 An **API** button in the bottom right corner of the page opens the dev panel. It only exists while ktor-svelte proxies to Vite, so production pages never contain it. Turn it off with `dev { panel = false }`.
 
+The panel is made for a quick look while you use a page. **Dashboard** in its head opens the [dev dashboard](#dev-dashboard) in a new tab: every part below on a full page, plus what the app knows about itself.
+
 | Part | What it gives you |
 |---|---|
 | [Request log](#request-log) | The last 100 API calls, with status, timing, size, validation errors, SQL cost and duplicates |
@@ -10743,6 +10747,32 @@ Two more sections appear when the matching library is on:
 - **Theme colors**, with [DaisyUI](https://nijasc.github.io/ktor-svelte/main/features/frontend-libraries#daisyui): a color picker for each theme color that recolors the open page at once, and **Copy for Gradle** to take the result into `build.gradle.kts`.
 - **Not translated**, with [i18n](https://nijasc.github.io/ktor-svelte/main/features/frontend-libraries#i18n), when you look at the app in another language than the default one: the messages on the page whose text is the same as in the default language.
 
+## Dev dashboard
+
+Open `http://localhost:8080/_ktor-svelte/dev`, or click **Dashboard** in the head of the [dev panel](#the-dev-panel), for one page with every dev feature. Keep it open in a second tab or on a second screen: it reconnects after each restart and loads its data again on its own.
+
+| Section | What it shows |
+|---|---|
+| Overview | What needs your attention first: compile errors, calls that failed on the server, a failing health check, Vite not answering, pending or failed migrations, pages hidden by a route, warm-up calls that failed and TypeScript that was not generated. Below that: health, Vite, calls, heap, uptime, the app version and build, the versions of ktor-svelte, Ktor, Kotlin and Java, [startup timing](#startup-timing), warm-up and the [settings in effect](#settings-at-startup) |
+| Requests | The API calls live, filtered by method, status or text. Pick one for its timing, request ID, answer size and largest fields, SQL statements, validation errors and exception, with the route and each stack frame of your own code a click away from your editor |
+| Performance | The slowest routes, count, average and p95 per route, the [slow calls](#slow-api-calls) with the file behind each, [web vitals](https://nijasc.github.io/ktor-svelte/main/guide/monitoring#page-timings) and how many calls the origin check, the body limit and the rate limit refused |
+| Runtime | Heap, with a chart of the last three minutes, threads by state and the garbage collectors, with **Collect garbage** |
+| Routes | Every Ktor route and SvelteKit page, who may open it from `guards { }` and `permissions`, the file behind it, Ktor routes that hide a page, and links to the API docs and the [route table](#route-table) |
+| Configuration | Every `install(Svelte)` setting next to its default, the ones you changed highlighted, and the [public config](https://nijasc.github.io/ktor-svelte/main/features/runtime-config) the frontend gets |
+| Environment | The variables the app reads through [`environment { }`](https://nijasc.github.io/ktor-svelte/main/features/runtime-config#environment-variables), with description, type, default and whether each is set, then the config, environment variables and system properties it sees. Secrets are hidden as in the panel |
+| Database | Which Flyway migrations ran, which are pending, and whether the last one failed |
+| Emails | The [caught emails](#emails), with the HTML in a sandboxed frame, the text and the HTML source |
+| Frontend | Kotlin compile errors as they happen, the result of the last [TypeScript generation](https://nijasc.github.io/ktor-svelte/main/features/typescript) with the files it changed, languages, themes, the Lucide icon names you can use and every [mounted frontend](https://nijasc.github.io/ktor-svelte/main/guide/multiple-frontends) with its Vite address and build |
+| Cookies | What this browser sends, as the server reads it, with **Clear** per cookie or for all |
+| Tools | Clear site data, collect garbage, clear the caught emails or the cookies, and copy the versions and settings as text for a bug report |
+
+- Each section says how to turn its feature on when it is off, with the line to add.
+- Only the section you look at is loaded and refreshed. While the tab is hidden, it stops refreshing and closes its live connections.
+- It exists under the same rules as the panel: only while ktor-svelte proxies to Vite with `dev { panel = true }`, and only for this machine unless `dev { allowRemote = true }`. It is served by the Ktor app itself, so it also works when the SvelteKit app does not build.
+- **Replay** in the dashboard repeats GET calls only. It did not see the body of other calls; replay those from the panel of the page that made them.
+- The cookie list shows what the browser sends to `/_ktor-svelte/dev`. Cookies with a narrower path, such as `Path=/api`, show in the panel instead.
+- Keys: `/` filters the list, `r` loads the section again, `[` and `]` go to the previous and next section, and the arrow keys move through the requests.
+
 ## Generate a migration
 
 With Flyway and Exposed, you change a table in Kotlin and then write the SQL for the change by hand. `generateMigrations` writes it for you. Turn it on in the build; projects made by the installer with Flyway have it on already:
@@ -10990,7 +11020,7 @@ Everything on this page that you can turn on or off, in one place. Gradle settin
 | `url` | Ktor | `"http://localhost:5173"` | Vite address. `KTOR_SVELTE_DEV_SERVER` overrides it |
 | `mode` | Ktor | `DevMode.Auto` | When the proxy is on: `Auto`, `Always`, `Never` |
 | `allowRemote` | Ktor | `false` | Lets other machines use the dev proxy |
-| `panel` | Ktor | `true` | The dev panel |
+| `panel` | Ktor | `true` | The dev panel and the dev dashboard at `/_ktor-svelte/dev` |
 | `errorOverlay` | Ktor | `true` | Server exceptions as a browser overlay. Needs `panel` |
 | `browserLogs` | Ktor | `true` | Browser console in the server log |
 | `refreshAfterRestart` | Ktor | `true` | Open pages rerun their `load` after a restart |
@@ -14827,7 +14857,7 @@ See [Dev workflow](https://nijasc.github.io/ktor-svelte/main/guide/dev-workflow)
 | `dev.mode` | `DevMode.Auto` | `Auto` follows Ktor's development mode. `Always` and `Never` force it |
 | `dev.allowRemote` | `false` | Lets other machines use the dev proxy, and lets `dev.url` point at another machine |
 | `dev.slowApiCall` | `500.milliseconds` | Logs API calls that take longer than this in development. `null` turns it off |
-| `dev.panel` | `true` | Shows the [dev panel](https://nijasc.github.io/ktor-svelte/main/guide/dev-workflow#the-dev-panel) of recent API calls, with status, timing and validation errors, on pages proxied from Vite |
+| `dev.panel` | `true` | Shows the [dev panel](https://nijasc.github.io/ktor-svelte/main/guide/dev-workflow#the-dev-panel) of recent API calls, with status, timing and validation errors, on pages proxied from Vite, and serves the [dev dashboard](https://nijasc.github.io/ktor-svelte/main/guide/dev-workflow#dev-dashboard) at `/_ktor-svelte/dev` |
 | `dev.browserLogs` | `true` | Sends browser console output, uncaught errors and unhandled rejections from pages proxied from Vite to the app's log |
 | `dev.refreshAfterRestart` | `true` | After the app restarts in development, open pages rerun their `load` functions, so a Kotlin change shows up without a manual reload |
 | `dev.errorOverlay` | `true` | Shows the Kotlin exception of a failed API call in the browser, in development. Needs `dev.panel` |
