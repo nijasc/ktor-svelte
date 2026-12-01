@@ -26,6 +26,7 @@ private const val POLL_MILLIS = 500L
 private const val GENERATED_CLIENT_DIR = "src/lib/api"
 private const val RECORD_EVERY_POLLS = 4
 private const val SETTLE_MILLIS = 1000L
+private const val OUTPUT_WAIT_MILLIS = 2000L
 
 internal fun fingerprintOf(directories: Iterable<File>): Long =
     directories.sumOf { directory ->
@@ -215,7 +216,8 @@ public abstract class SvelteDevAllTask : SvelteToolTask() {
         val stopAll = Thread { running.forEach(::stopProcessTree) }
         Runtime.getRuntime().addShutdownHook(stopAll)
         try {
-            val vite = startVite()
+            val viteOutput = RecentOutput()
+            val vite = startVite(output = viteOutput)
             running += vite
             frontendPorts.getOrElse(emptyMap()).forEach { (name, number) ->
                 running += startVite(File(frontendDirectories.get().getValue(name)), number)
@@ -256,6 +258,13 @@ public abstract class SvelteDevAllTask : SvelteToolTask() {
                     app = startApp(banner)
                     running += app
                 }
+            }
+            val exitCode = vite.exitValue()
+            if (exitCode != 0) {
+                throw GradleException(
+                    "ktor-svelte: Vite stopped with exit code $exitCode, so everything else stopped too. " +
+                        (crashHint(viteOutput.text(OUTPUT_WAIT_MILLIS), exitCode) ?: "Its output is printed above."),
+                )
             }
             logger.lifecycle("ktor-svelte: Vite stopped, so everything else is stopping too.")
         } catch (_: InterruptedException) {
@@ -302,10 +311,11 @@ public abstract class SvelteDevAllTask : SvelteToolTask() {
     private fun startVite(
         directory: File = frontendDir.get().asFile,
         vitePort: Int = port.get(),
+        output: RecentOutput? = null,
     ): Process {
         val tool = tool()
         val command = command(tool, tool.runArguments(script.get(), listOf("--port", vitePort.toString(), "--strictPort")))
-        return start(LogSource.VITE, command.arguments, directory, pathPrefix = command.pathPrefix)
+        return start(LogSource.VITE, command.arguments, directory, pathPrefix = command.pathPrefix, output = output)
     }
 
     private fun startCompiler(errors: CompileErrorReport): Process {
@@ -357,6 +367,7 @@ public abstract class SvelteDevAllTask : SvelteToolTask() {
         command: List<String>,
         directory: File,
         pathPrefix: File? = null,
+        output: RecentOutput? = null,
         onLine: (String) -> Unit = {},
     ): Process {
         val builder = ProcessBuilder(command).directory(directory).redirectErrorStream(true)
@@ -368,11 +379,13 @@ public abstract class SvelteDevAllTask : SvelteToolTask() {
                 while (true) {
                     val line = reader.readLine() ?: break
                     devLog.format(source, line)?.let(logger::lifecycle)
+                    output?.add(line)
                     onLine(line)
                     if (source == LogSource.APP && !reader.ready()) devLog.flushStackTrace()?.let(logger::lifecycle)
                 }
                 if (source == LogSource.APP) devLog.flushStackTrace()?.let(logger::lifecycle)
             }
+            output?.finish()
         }
         return process
     }

@@ -119,6 +119,8 @@ private const val SKIP_PROPERTY = "svelte.skip"
 private const val DEV_PROPERTY = "svelte.dev"
 private const val VERBOSE_PROPERTY = "svelte.verbose"
 private const val VERIFY_TS_PROPERTY = "svelte.verifyTs"
+private const val BUILD_RUNS = "$SKIP_PROPERTY and $DEV_PROPERTY are not set, and more than svelteDevAll runs"
+private val DEV_TASK_NAMES = setOf("svelteDevAll", "dev")
 private const val SKIP_WARNING =
     "ktor-svelte: building a JAR with the frontend build skipped. The JAR may hold a stale frontend, or none."
 
@@ -130,11 +132,12 @@ public abstract class KtorSveltePlugin : Plugin<Project> {
         val extension = createExtension(project)
         val devMode = booleanProperty(project, DEV_PROPERTY)
         val skipFrontend = devMode || booleanProperty(project, SKIP_PROPERTY)
+        val skipBuild = skipFrontend || runsOnlyDevTasks(project.gradle.startParameter.taskNames)
 
         val librarySpec = librarySpecProvider(project, extension)
         val install = registerInstall(project, extension, skipFrontend)
-        val build = registerBuild(project, extension, install, skipFrontend)
-        val bundle = registerBundle(project, extension, build, skipFrontend)
+        val build = registerBuild(project, extension, install, skipBuild)
+        val bundle = registerBundle(project, extension, build, skipBuild)
         val verifyLeaks =
             project.tasks.register("svelteVerifyLeaks", SvelteVerifyLeaksTask::class.java) { task ->
                 task.group = TASK_GROUP
@@ -145,7 +148,7 @@ public abstract class KtorSveltePlugin : Plugin<Project> {
                 task.frontendDir.set(extension.frontendDir)
                 task.publicNames.set(extension.buildEnv)
                 val enabled = extension.verifyLeaks
-                task.onlyIf("svelte.verifyLeaks is on and the frontend is built") { !skipFrontend && enabled.get() }
+                task.onlyIf("svelte.verifyLeaks is on and the frontend is built") { !skipBuild && enabled.get() }
             }
         bundle.configure { it.dependsOn(verifyLeaks) }
         project.tasks.register("svelteDeploy", SvelteDeployTask::class.java) { task ->
@@ -158,7 +161,7 @@ public abstract class KtorSveltePlugin : Plugin<Project> {
             task.startCommand.set(plan.map { it.start })
         }
         registerDev(project, extension, install)
-        registerFrontends(project, extension, skipFrontend)
+        registerFrontends(project, extension, skipFrontend, skipBuild)
         registerUtilityTasks(project, extension, install)
         registerLibraryTasks(project, extension, install, build, librarySpec, skipFrontend)
         configureClean(project, extension)
@@ -1143,7 +1146,7 @@ public abstract class KtorSveltePlugin : Plugin<Project> {
         project: Project,
         extension: SvelteExtension,
         install: TaskProvider<SvelteInstallTask>,
-        skipFrontend: Boolean,
+        skipBuild: Boolean,
     ): TaskProvider<SvelteBuildTask> =
         project.tasks.register("svelteBuild", SvelteBuildTask::class.java) { task ->
             configureToolTask(task, extension)
@@ -1170,7 +1173,7 @@ public abstract class KtorSveltePlugin : Plugin<Project> {
                 },
             )
             task.toolVersion.set(
-                if (skipFrontend) {
+                if (skipBuild) {
                     project.provider { "skipped" }
                 } else {
                     project.providers.of(ToolVersionSource::class.java) { source ->
@@ -1181,14 +1184,14 @@ public abstract class KtorSveltePlugin : Plugin<Project> {
                     }
                 },
             )
-            task.onlyIf("$SKIP_PROPERTY and $DEV_PROPERTY are not set") { !skipFrontend }
+            task.onlyIf(BUILD_RUNS) { !skipBuild }
         }
 
     private fun registerBundle(
         project: Project,
         extension: SvelteExtension,
         build: TaskProvider<SvelteBuildTask>,
-        skipFrontend: Boolean,
+        skipBuild: Boolean,
     ): TaskProvider<SvelteBundleTask> =
         project.tasks.register("svelteBundle", SvelteBundleTask::class.java) { task ->
             task.group = TASK_GROUP
@@ -1198,7 +1201,7 @@ public abstract class KtorSveltePlugin : Plugin<Project> {
             task.includeSourceMaps.set(extension.includeSourceMaps)
             task.precompress.set(extension.precompress)
             task.bundleDirectory.set(project.layout.buildDirectory.dir("generated/ktor-svelte/resources"))
-            task.onlyIf("$SKIP_PROPERTY and $DEV_PROPERTY are not set") { !skipFrontend }
+            task.onlyIf(BUILD_RUNS) { !skipBuild }
         }
 
     private fun registerDev(
@@ -1219,6 +1222,7 @@ public abstract class KtorSveltePlugin : Plugin<Project> {
         project: Project,
         extension: SvelteExtension,
         skipFrontend: Boolean,
+        skipBuild: Boolean,
     ) {
         extension.frontends.all { frontend ->
             frontend.frontendDir.convention(project.layout.projectDirectory.dir(frontend.name))
@@ -1282,7 +1286,7 @@ public abstract class KtorSveltePlugin : Plugin<Project> {
                         },
                     )
                     task.toolVersion.set(
-                        if (skipFrontend) {
+                        if (skipBuild) {
                             project.provider { "skipped" }
                         } else {
                             project.providers.of(ToolVersionSource::class.java) { source ->
@@ -1292,7 +1296,7 @@ public abstract class KtorSveltePlugin : Plugin<Project> {
                             }
                         },
                     )
-                    task.onlyIf("$SKIP_PROPERTY and $DEV_PROPERTY are not set") { !skipFrontend }
+                    task.onlyIf(BUILD_RUNS) { !skipBuild }
                 }
             val bundle =
                 project.tasks.register("svelteBundle$suffix", SvelteBundleTask::class.java) { task ->
@@ -1306,7 +1310,7 @@ public abstract class KtorSveltePlugin : Plugin<Project> {
                     task.resourceRoot.set(frontend.basePath.map { frontendResourceRoot(it.trim('/').replace('/', '-')) })
                     task.basePath.set(frontend.basePath)
                     task.bundleDirectory.set(project.layout.buildDirectory.dir("generated/ktor-svelte/frontends/${frontend.name}"))
-                    task.onlyIf("$SKIP_PROPERTY and $DEV_PROPERTY are not set") { !skipFrontend }
+                    task.onlyIf(BUILD_RUNS) { !skipBuild }
                 }
             project.tasks.register("svelteDev$suffix", SvelteDevTask::class.java) { task ->
                 configureToolTask(task, extension)
@@ -1450,3 +1454,8 @@ internal const val BROWSER_TEST_JAR = "ktorSvelte.test.jar"
 internal const val BROWSER_TEST_CLASSPATH = "ktorSvelte.test.classpath"
 internal const val GENERATE_MIGRATIONS_TASK = "generateMigrations"
 internal const val BROWSER_TEST_MAIN = "ktorSvelte.test.mainClass"
+
+internal fun runsOnlyDevTasks(taskNames: List<String>): Boolean {
+    val requested = taskNames.filterNot { it.startsWith("-") }
+    return requested.isNotEmpty() && requested.all { it.substringAfterLast(':') in DEV_TASK_NAMES }
+}
