@@ -513,6 +513,7 @@ const treeRows = computed(() => {
 });
 
 const freshPaths = ref(new Set<string>());
+const fileDelta = ref({ added: 0, removed: 0 });
 let freshTimer: ReturnType<typeof setTimeout> | undefined;
 
 watch(allTreePaths, (current, previous) => {
@@ -522,6 +523,65 @@ watch(allTreePaths, (current, previous) => {
     freshPaths.value = new Set(added);
     clearTimeout(freshTimer);
     freshTimer = setTimeout(() => (freshPaths.value = new Set()), 1600);
+});
+
+let deltaTimer: ReturnType<typeof setTimeout> | undefined;
+
+watch(createdFiles, (current, previous) => {
+    const before = new Set(previous);
+    const now = new Set(current);
+    const added = current.filter((path) => !before.has(path)).length;
+    const removed = previous.filter((path) => !now.has(path)).length;
+    if (!added && !removed) return;
+    fileDelta.value = { added, removed };
+    clearTimeout(deltaTimer);
+    deltaTimer = setTimeout(() => (fileDelta.value = { added: 0, removed: 0 }), 1600);
+});
+
+const deltaText = computed(() => {
+    const parts = [];
+    if (fileDelta.value.added) parts.push(`+${fileDelta.value.added}`);
+    if (fileDelta.value.removed) parts.push(`-${fileDelta.value.removed}`);
+    return parts.length ? `(${parts.join(', ')})` : '';
+});
+
+const fileHints: Record<string, string> = {
+    'Application.kt': 'Starts Ktor, installs ktor-svelte and registers the routes',
+    'Wiring.kt': 'Picks an adapter for every port and builds the use cases',
+    'Settings.kt': 'Reads every setting once at start',
+    'Env.kt': 'Reads the environment, then .env',
+    'Errors.kt': 'Turns exceptions into JSON problems',
+    'Sessions.kt': 'The session cookie and call.userId()',
+    'Database.kt': 'Connection pool and dbQuery',
+    'DomainException.kt': 'Invalid, NotFound, Conflict and Forbidden',
+    'ApplicationTest.kt': 'Runs the whole app with Wiring.inMemory()',
+    'ArchitectureTest.kt': 'Checks the layer rules with Konsist',
+    'libs.versions.toml': 'Every version',
+    'kotlin-conventions.gradle.kts': 'Kotlin and ktlint setup for every module',
+    'ktor-routes-conventions.gradle.kts': 'Ktor compiler plugin for modules with routes',
+    'V1__create_tables.sql': 'The first Flyway migration',
+    'compose.yaml': 'Postgres for development',
+    '.env.example': 'Every setting the app reads',
+    'AGENTS.md': 'The guide for coding agents'
+};
+
+function hintOf(row: TreeRow): string | undefined {
+    if (row.folder) return undefined;
+    const starterBuild = `${layered.value ? 'bootstrap' : 'app'}/build.gradle.kts`;
+    if (modular.value && row.path === starterBuild) return 'Plugins and the svelte { } settings';
+    return fileHints[row.name];
+}
+
+const treeCopyText = computed(() => {
+    const lines = [`${form.name}/`];
+    const walk = (node: TreeNode, depth: number) => {
+        for (const child of sortedChildren(node)) {
+            lines.push(`${'  '.repeat(depth)}${child.name}${child.folder ? '/' : ''}`);
+            walk(child, depth + 1);
+        }
+    };
+    walk(tree.value, 1);
+    return lines.join('\n');
 });
 
 function isFresh(row: TreeRow): boolean {
@@ -727,7 +787,7 @@ async function copy(which: string, text: string) {
                     </div>
                     <div v-if="featureNames.length" class="fields nested">
                         <label v-for="feature in featureNames" :key="feature">
-                            <span>Main aggregate of {{ feature }}</span>
+                            <span>Main aggregate of {{ feature }}, optional</span>
                             <input v-model.trim="aggregates[feature]" :placeholder="defaultAggregate(feature)" spellcheck="false" />
                         </label>
                     </div>
@@ -806,13 +866,18 @@ async function copy(which: string, text: string) {
                 <span>Project structure: {{ form.name }}, {{ createdFiles.length }} files</span>
             </button>
             <div class="structure-head">
-                <span class="structure-name">{{ form.name }}</span>, {{ createdFiles.length }} files
+                <span class="structure-count">
+                    <span class="structure-name">{{ form.name }}</span>, {{ createdFiles.length }} files
+                    <span class="structure-delta" aria-live="polite">{{ deltaText }}</span>
+                </span>
+                <button type="button" class="structure-copy" @click="copy('tree', treeCopyText)">{{ copied === 'tree' ? 'Copied' : 'Copy tree' }}</button>
             </div>
             <ul id="setup-structure-tree" class="structure-tree">
                 <li v-for="row in treeRows" :key="row.path" :class="{ fresh: isFresh(row) }" :style="{ paddingLeft: `${row.depth * 14 + 6}px` }">
                     <button v-if="row.expandable" type="button" class="node folder" :aria-expanded="!isCollapsed(row.path)" @click="toggleFolder(row.path)">
                         <span class="caret" :class="{ collapsed: isCollapsed(row.path) }" aria-hidden="true"></span>{{ row.name }}/
                     </button>
+                    <span v-else-if="hintOf(row)" class="node file hinted" :title="hintOf(row)">{{ row.name }}<span class="visually-hidden">, {{ hintOf(row) }}</span></span>
                     <span v-else class="node" :class="row.folder ? 'folder' : 'file'">{{ row.name }}{{ row.folder ? '/' : '' }}</span>
                 </li>
             </ul>
@@ -865,11 +930,52 @@ async function copy(which: string, text: string) {
     border-bottom: 1px solid var(--vp-c-divider);
     background: var(--vp-c-bg);
     color: var(--vp-c-text-2);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
 }
 
 .structure-name {
     color: var(--vp-c-text-1);
     font-weight: 600;
+}
+
+.structure-delta {
+    color: var(--vp-c-brand-1);
+}
+
+.structure-copy {
+    flex: none;
+    padding: 2px 8px;
+    border: 1px solid var(--vp-c-divider);
+    border-radius: 6px;
+    background: var(--vp-c-bg-soft);
+    color: var(--vp-c-text-1);
+    font: inherit;
+    cursor: pointer;
+}
+
+.structure-copy:hover {
+    border-color: var(--vp-c-brand-2);
+}
+
+.hinted {
+    text-decoration: underline dotted var(--vp-c-text-3);
+    text-underline-offset: 3px;
+    cursor: help;
+}
+
+.visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
 }
 
 .structure-toggle {
@@ -966,7 +1072,7 @@ button.node:hover {
     }
 }
 
-@media (max-width: 959px) {
+@media (max-width: 1099px) {
     .setup-wizard {
         grid-template-columns: minmax(0, 1fr);
         grid-template-rows: auto auto auto auto;
@@ -990,15 +1096,16 @@ button.node:hover {
     }
 
     .structure-head {
-        display: none;
+        position: static;
+        border-top: 1px solid var(--vp-c-divider);
     }
 
     .structure-tree {
         max-height: 60vh;
         overflow: auto;
-        border-top: 1px solid var(--vp-c-divider);
     }
 
+    .structure:not(.open) .structure-head,
     .structure:not(.open) .structure-tree {
         display: none;
     }
