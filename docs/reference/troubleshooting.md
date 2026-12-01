@@ -81,6 +81,11 @@ Run `./gradlew svelteDoctor` first: it checks the frontend setup and lists most 
 - **Cause:** ktor-svelte hides the package manager and Vite output while it succeeds and prints all of it when it fails, above this message. The real error is there.
 - **Fix:** to see the output every time, add `-Psvelte.verbose=true`.
 
+### Bun crashed with a segmentation fault
+
+- **Cause:** a bug in Bun itself, not in your code. Bun prints `oh no: Bun has crashed` and a `bun.report` link, and ktor-svelte names the Bun version and repeats that link in the error. It shows up most often in long `vite build` runs on Windows.
+- **Fix:** run the task again, which usually works. If it keeps crashing, pin another Bun with `svelte { bunVersion = "..." }`, or switch tools with `svelte { packageManager = ... }`. `svelteDevAll` does not run `vite build` at all, so a crash there comes from Vite's dev server.
+
 ## Startup
 
 ### ktor-svelte found no frontend build

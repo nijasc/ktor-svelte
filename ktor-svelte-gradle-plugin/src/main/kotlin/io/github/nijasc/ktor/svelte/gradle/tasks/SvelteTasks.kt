@@ -145,6 +145,7 @@ public abstract class SvelteToolTask : DefaultTask() {
         if (text.isNotEmpty()) logger.error(text)
         throw GradleException(
             "ktor-svelte: '$label' failed with exit code ${result.exitValue}. " +
+                (crashHint(text, result.exitValue)?.let { "$it " }.orEmpty()) +
                 "Its output is printed above. Run with -Psvelte.verbose=true to always see the frontend output.",
         )
     }

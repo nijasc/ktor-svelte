@@ -21,6 +21,8 @@ Then open Ktor's port, not Vite's: `http://localhost:8080`. In IntelliJ, this is
 
 A restart loses anything your app keeps in memory. Stopping the task stops all three processes.
 
+`svelteDevAll` skips the production frontend build: Vite serves the frontend, so `svelteBuild` and `svelteBundle` only run when another task, such as `jar`, needs them. If Vite stops on its own, the task fails with Vite's exit code, and says so when Bun or another tool crashed.
+
 ## The ready banner
 
 Once the app is listening, it prints the links you need, so they do not get lost in the output:
