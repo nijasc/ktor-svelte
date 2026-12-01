@@ -1,4 +1,4 @@
-# ktor-svelte 1.9.0
+# ktor-svelte 1.10.0
 
 > Ship a Ktor API and a SvelteKit frontend as one app: one JAR, one port, and a TypeScript client that matches your routes.
 
@@ -151,18 +151,18 @@ When something looks off, run `./gradlew svelteDoctor`.
 
 | Question | Flag | Default | What you get |
 |---|---|---|---|
-| Project name, Kotlin package, package manager | `--name`, `--package`, `--package-manager` | `my-app`, `com.example.app`, first one found | With hexagonal modules, the name cannot be `app`, `features`, `kernel` or `platform`, which are module names |
+| Project name, Kotlin package, package manager | `--name`, `--package`, `--package-manager` | `my-app`, `com.example.app`, first one found | The name cannot be a module name: `app`, `features`, `kernel` or `platform` with feature modules, `bootstrap`, `api`, `app`, `infrastructure` or `domain` with layers |
 | License, then the copyright holder | `--license`, `--license-holder` | none, then your git user name | A `LICENSE` with the year and holder filled in, and a License section in the README. MIT, Apache-2.0, BSD-3-Clause, MPL-2.0, GPL-3.0 or AGPL-3.0, with texts from choosealicense.com |
 | TypeScript client | `--generate-ts` | yes | `generateTs` turned on |
 | DaisyUI, Tailwind, Lucide | `--daisy`, `--tailwind`, `--lucide` | yes | Configured in `build.gradle.kts` |
 | i18n | `--i18n`, `--locales`, `--locale-strategy` | no | Message files and the chosen strategy |
 | Sign in | `--auth` | no | Cookie sessions, hashed passwords, routes, and login and account pages |
-| Postgres | `--database` | no | Exposed, HikariCP and `compose.yaml`. With hexagonal modules every feature gets an `Exposed` adapter next to its in-memory one, otherwise a small example table |
-| Flyway, only with Postgres | `--flyway` | yes | Migrations in `app/src/main/resources/db/migration`, or `src/main/resources/db/migration` without hexagonal modules, and [`generateMigrations`](https://nijasc.github.io/ktor-svelte/guide/dev-workflow#generate-a-migration) to write the next one from your tables |
+| Postgres | `--database` | no | Exposed, HikariCP and `compose.yaml`. With feature modules or layers every feature gets an `Exposed` adapter next to its in-memory one, otherwise a small example table |
+| Flyway, only with Postgres | `--flyway` | yes | Migrations in the starter module's `src/main/resources/db/migration`, which is `app` with feature modules, `bootstrap` with layers and the project root with one module, and [`generateMigrations`](https://nijasc.github.io/ktor-svelte/guide/dev-workflow#generate-a-migration) to write the next one from your tables |
 | Dates and times, only with Postgres | `--exposed-time` | yes | Exposed's date and time module, for `timestamp`, `date` and `datetime` columns that read and write `kotlin.time.Instant` and kotlinx-datetime values. The example table gets an `at` timestamp |
 | No package folders | `--idea-ext` | yes | Kotlin files directly in each module's `src/main/kotlin`, and IntelliJ knows the package through the `idea-ext` plugin |
-| Hexagonal modules | `--hexagonal` | yes | `app`, `kernel`, `platform`, and `domain`, `application` and `adapters` modules per feature. `--no-hexagonal` keeps one module. See [Hexagonal modules](#hexagonal-modules) |
-| Convention plugin, asked only without hexagonal modules | `--conventions` | no | `build-logic` with shared Kotlin and ktlint setup, for multi-module projects |
+| Backend modules | `--architecture` | `features` | `features`: `app`, `kernel`, `platform`, and `domain`, `application` and `adapters` modules per feature. `layers`: only `bootstrap`, `api`, `app`, `infrastructure` and `domain`, for mid-sized apps. `single`: one module. `--hexagonal` and `--no-hexagonal` still work and mean `features` and `single`. See [Hexagonal modules](#hexagonal-modules) |
+| Convention plugin, asked only with one module | `--conventions` | no | `build-logic` with shared Kotlin and ktlint setup, for multi-module projects |
 | Dockerfile | `--docker` | yes | A multi-stage build that runs the JAR as a non-root user |
 | GitHub Actions | `--github-actions` | yes | A CI workflow with Actions pinned to commit SHAs |
 | release-please, only with GitHub Actions | `--release-please` | no | A release workflow that keeps a release pull request open, and a `version.txt` that sets the Gradle `version` |
@@ -178,14 +178,18 @@ DaisyUI includes Tailwind, so with `--daisy` the Tailwind question is skipped. T
 
 ### Hexagonal modules
 
-Hexagonal modules are on by default. The script asks for the features:
+Both `features` and `layers` split the backend into hexagonal modules. The script asks for the features, and you may start without any:
 
 | Question | Flag | Default | What you get |
 |---|---|---|---|
-| Features | `--features` | `notes` | A `domain`, `application` and `adapters` module per name in `features/`, such as `--features=catalog,orders`. Lowercase letters and digits. `auth` is taken by sign in |
-| Main aggregate of each feature | `--aggregate-<feature>` | The name without a trailing `s`, capitalized | The aggregate, a port named as its plural, the `Create` and `List` use cases, routes at `/api/<feature>` and a page at `/<feature>`, such as `--aggregate-catalog=Product` |
+| Features | `--features` | none | Example code per name, such as `--features=catalog,orders`: a `domain`, `application` and `adapters` module in `features/` with feature modules, or a package of that name in each module with layers. Lowercase letters and digits, and not a Kotlin keyword. `auth` is taken by sign in. Without features you get the modules with their shared code and tests, ready for your first feature |
+| Main aggregate of each feature, only as a flag | `--aggregate-<feature>` | The name without a trailing `s`, capitalized | The script does not ask. The aggregate, a port named as its plural, the `Create` and `List` use cases, routes at `/api/<feature>` and a page at `/<feature>`, such as `--aggregate-catalog=Product` |
 
-`app` is the only starter: `Application.kt` starts Ktor and `Wiring.kt` picks an adapter for every port. `kernel` holds `DomainException` and has no dependencies, and `platform` holds settings, errors and the database. With `--auth`, sign in is a feature of its own in `features/auth`. Every feature gets an in-memory adapter, and an Exposed one when you chose Postgres. Use case tests, an `ApplicationTest` and an `ArchitectureTest` that checks the layer rules with Konsist come with it. [Hexagonal modules](https://nijasc.github.io/ktor-svelte/guide/hexagonal-modules) explains the layers, how a request flows through them, and how to add a feature.
+With feature modules, `app` is the only starter: `Application.kt` starts Ktor and `Wiring.kt` picks an adapter for every port. `kernel` holds `DomainException` and has no dependencies, and `platform` holds settings, errors and the database. With `--auth`, sign in is a feature of its own in `features/auth`.
+
+With `--architecture=layers`, there are five modules and no feature modules: `bootstrap` starts Ktor and holds the settings and `Wiring.kt`, `api` the routes, `app` the use cases, `infrastructure` the adapters and `domain` the entities and ports. Each feature, `auth` included, is a package in every module.
+
+Every feature gets an in-memory adapter, and an Exposed one when you chose Postgres. Use case tests, an `ApplicationTest` and an `ArchitectureTest` that checks the layer rules with Konsist come with it. [Hexagonal modules](https://nijasc.github.io/ktor-svelte/guide/hexagonal-modules) explains the layers, how a request flows through them, and how to add a feature.
 
 ### Try the main branch
 
@@ -201,7 +205,7 @@ Every project also gets a Gradle version catalog, JSON and typed error responses
 
 ## Build the command
 
-Walk through the steps, or skip to the command at any point, and copy the command for your system. Every step starts with the defaults, and the command skips every question. The page address keeps your answers, so the link on the last step opens the same choices for a teammate.
+Walk through the steps, or skip to the command at any point, and copy the command for your system. Every step starts with the defaults, and the command skips every question. The project structure next to the steps follows every answer and highlights the files a change adds, so you see what the script will write before you run it. The page address keeps your answers, so the link on the last step opens the same choices for a teammate.
 
 To write the command by hand, add `--yes` and any options from the table. `--yes` takes the default for every question you do not answer with a flag. Turn something off with `--no-`, such as `--no-lucide`:
 
@@ -277,7 +281,7 @@ Every step shows the whole file, so you can copy it as it is. The finished, larg
 Run the setup script with the defaults, a project name, a package and one backend module:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/nijasc/ktor-svelte/main/scripts/setup.sh | sh -s -- --yes --name=notes --package=notes --no-hexagonal
+curl -fsSL https://raw.githubusercontent.com/nijasc/ktor-svelte/main/scripts/setup.sh | sh -s -- --yes --name=notes --package=notes --architecture=single
 cd notes
 ./gradlew svelteDevAll
 ```
@@ -285,14 +289,14 @@ cd notes
 On Windows:
 
 ```powershell
-powershell -c "& ([scriptblock]::Create((irm https://raw.githubusercontent.com/nijasc/ktor-svelte/main/scripts/setup.ps1))) --yes --name=notes --package=notes --no-hexagonal"
+powershell -c "& ([scriptblock]::Create((irm https://raw.githubusercontent.com/nijasc/ktor-svelte/main/scripts/setup.ps1))) --yes --name=notes --package=notes --architecture=single"
 cd notes
 gradlew.bat svelteDevAll
 ```
 
 `svelteDevAll` starts Vite, the Kotlin compiler and the app, and opens `http://localhost:8080` once everything answers. Leave it running: every step below reloads on save.
 
-`--no-hexagonal` keeps the whole backend in one module, so every step of this tutorial fits in a few files. Without it, the script splits the backend into `app`, `kernel`, `platform` and one module per feature, as [Hexagonal modules](https://nijasc.github.io/ktor-svelte/guide/hexagonal-modules) explains. Kotlin files sit directly in `src/main/kotlin`, without package folders. This is the `Application.kt` the script wrote:
+`--architecture=single` keeps the whole backend in one module, so every step of this tutorial fits in a few files. Without it, the script splits the backend into `app`, `kernel`, `platform` and one module per feature, as [Hexagonal modules](https://nijasc.github.io/ktor-svelte/guide/hexagonal-modules) explains. Kotlin files sit directly in `src/main/kotlin`, without package folders. This is the `Application.kt` the script wrote:
 
 ```kotlin no-check [src/main/kotlin/Application.kt]
 package notes
@@ -714,7 +718,7 @@ In `build.gradle.kts`:
 <!-- x-release-please-start-version -->
 ```kotlin
 plugins {
-    id("io.github.nijasc.ktor-svelte") version "1.9.0"
+    id("io.github.nijasc.ktor-svelte") version "1.10.0"
 }
 ```
 <!-- x-release-please-end -->
@@ -802,7 +806,7 @@ The Gradle plugin adds the runtime for you. If you only want the library, withou
 
 <!-- x-release-please-start-version -->
 ```kotlin
-implementation("io.github.nijasc:ktor-svelte-server:1.9.0")
+implementation("io.github.nijasc:ktor-svelte-server:1.10.0")
 ```
 <!-- x-release-please-end -->
 
@@ -817,7 +821,7 @@ To keep Kotlin, Ktor and ktor-svelte on versions that are tested together, impor
 dependencyResolutionManagement {
     versionCatalogs {
         create("ktorSvelte") {
-            from("io.github.nijasc:ktor-svelte-catalog:1.9.0")
+            from("io.github.nijasc:ktor-svelte-catalog:1.10.0")
         }
     }
 }
@@ -857,7 +861,7 @@ A project created by the [setup script](https://nijasc.github.io/ktor-svelte/gui
 
 ## The tree
 
-With hexagonal modules, the default:
+With feature modules, the default, created here with `--features=notes`:
 
 ```text
 my-app/
@@ -917,7 +921,28 @@ my-app/
 
 With `--no-idea-ext`, the Kotlin files sit in package folders, such as `features/notes/domain/src/main/kotlin/com/example/app/notes/domain/`, instead of directly in `src/main/kotlin`. See [Hexagonal modules](https://nijasc.github.io/ktor-svelte/guide/hexagonal-modules) for the rules between the layers.
 
-With `--no-hexagonal`, the backend is one module in the project root:
+With `--architecture=layers`, the backend is five modules, and each feature is a package in every one of them:
+
+```text
+my-app/
+  settings.gradle.kts         the modules: bootstrap, api, app, infrastructure and domain
+  build-logic/                kotlin-conventions and ktor-routes-conventions
+  bootstrap/                  the only starter
+    build.gradle.kts          ktor, application, ktor-svelte and the svelte { } settings
+    src/main/kotlin/
+      Application.kt          main(), install(Svelte), the routes
+      Wiring.kt               an adapter for every port, and the use cases
+      Settings.kt, Env.kt     every setting, read once at start
+    src/main/resources/       logback.xml and, if you chose Flyway, db/migration/
+    src/test/kotlin/          ApplicationTest.kt and ArchitectureTest.kt
+  api/                        Errors.kt, Sessions.kt with sign in, and notes/ with the routes and DTOs
+  app/                        notes/ with CreateNote, ListNotes and their tests
+  infrastructure/             notes/ with InMemoryNotes and, with Postgres, ExposedNotes, and Database.kt
+  domain/                     DomainException, UserId with sign in, and notes/ with Note and the Notes port
+  frontend/
+```
+
+With `--architecture=single`, the backend is one module in the project root:
 
 ```text
 my-app/
@@ -979,11 +1004,11 @@ Source: https://nijasc.github.io/ktor-svelte/guide/hexagonal-modules
 
 # Hexagonal modules
 
-The setup script splits the backend into features, each built as a hexagon: the domain in the middle, use cases around it, and Ktor and the database at the edge. This page explains the layout it creates, the rules between the layers, and how to grow it.
+The setup script splits the backend into hexagons: the domain in the middle, use cases around it, and Ktor and the database at the edge. It offers two layouts. Feature modules give every feature its own `domain`, `application` and `adapters` modules. [Layers](#layers-for-mid-sized-apps) keep five modules for the whole app, which suits mid-sized apps that do not need a module per feature. This page explains both, the rules between the layers, and how to grow them.
 
 ## Create it
 
-Hexagonal modules are the default in the [setup script](https://nijasc.github.io/ktor-svelte/guide/getting-started). Name your features, or keep the default `notes`:
+Feature modules are the default in the [setup script](https://nijasc.github.io/ktor-svelte/guide/getting-started). Name your features to get example code for each, or start without any:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/nijasc/ktor-svelte/main/scripts/setup.sh | sh -s -- --yes --name=shop --features=catalog,orders --aggregate-catalog=Product --auth
@@ -991,10 +1016,11 @@ curl -fsSL https://raw.githubusercontent.com/nijasc/ktor-svelte/main/scripts/set
 
 | Question | Flag | Default |
 |---|---|---|
-| Features | `--features` | `notes` |
-| Main aggregate of each feature | `--aggregate-<feature>` | The name without a trailing `s`, capitalized |
+| Layout | `--architecture` | `features`, or `layers` for [five modules](#layers-for-mid-sized-apps) |
+| Features | `--features` | none |
+| Main aggregate of each feature, only as a flag | `--aggregate-<feature>` | The name without a trailing `s`, capitalized |
 
-`--no-hexagonal` keeps the whole backend in one module instead.
+Without features, you get the modules with their shared code, the `ApplicationTest` and the `ArchitectureTest`, ready for your first feature. `--architecture=single` keeps the whole backend in one module instead. The older `--hexagonal` and `--no-hexagonal` flags still work.
 
 ## The layout
 
@@ -1089,6 +1115,8 @@ value class ProductName(
 | `DomainException.NotFound` | 404 | The thing asked for does not exist |
 | `DomainException.Conflict` | 409 | It clashes with what exists, such as a taken username |
 | `DomainException.Forbidden` | 403 | The user may not do it |
+
+A path under `/api` that no route answers gets the same JSON problem with 404, so the frontend always reads an error the same way.
 
 The DTO in `adapters/web` still carries `@JsonSchema` limits taken from the domain, such as `ProductName.MAX_LENGTH`, so the browser checks the same rules before it sends anything. New ids are `kotlin.uuid.Uuid`, which the convention plugin opts in to for every module.
 
@@ -1218,7 +1246,7 @@ Put a route in a module without it, and its request and response types are missi
 
 ## Add a feature
 
-1. Copy `features/notes` with its three modules to `features/billing`, and rename the packages, the classes and the `projects.features.notes` accessors in the three build files.
+1. Copy a feature, such as `features/catalog`, with its three modules to `features/billing`, and rename the packages, the classes and the `projects.features.catalog` accessors in the three build files. Without a feature to copy, create the three modules: `domain` depends on `projects.kernel`, `application` on its `domain`, and `adapters` applies `ktor-routes-conventions` and depends on its `application` and `projects.platform`.
 2. Add `include(":features:billing:domain", ":features:billing:application", ":features:billing:adapters")` to `settings.gradle.kts`.
 3. Add `implementation(projects.features.billing.adapters)` to `app/build.gradle.kts`.
 4. Build its use cases in `Wiring.kt` and add its routes in `Application.kt`.
@@ -1226,9 +1254,45 @@ Put a route in a module without it, and its request and response types are missi
 
 Modules depend on each other through type-safe project accessors and on libraries through `gradle/libs.versions.toml`, so the build files hold no versions and no module paths as text.
 
+## Layers for mid-sized apps
+
+A module per feature pays off when features grow large or teams own them. For a mid-sized app, `--architecture=layers` keeps the same hexagon in five modules:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/nijasc/ktor-svelte/main/scripts/setup.sh | sh -s -- --yes --name=shop --architecture=layers --features=catalog,orders --aggregate-catalog=Product --auth
+```
+
+```text
+shop/
+  bootstrap/                  the only starter: Application.kt, Wiring.kt, Settings.kt, Env.kt,
+                              ApplicationTest and ArchitectureTest
+  api/                        Errors.kt, Sessions.kt with --auth, and catalog/ with ProductRoutes.kt and its DTOs
+  app/                        catalog/ with CreateProduct, ListProducts and their tests
+  infrastructure/             catalog/ with InMemoryProducts, ExposedProducts and ProductsContract,
+                              and Database.kt with Postgres
+  domain/                     DomainException, UserId with --auth, and catalog/ with Product,
+                              ProductName and the Products port
+  build-logic/                kotlin-conventions and ktor-routes-conventions
+  frontend/                   with a page per feature, such as /catalog
+```
+
+| Module | Holds | Depends on |
+|---|---|---|
+| `domain` | Entities, value objects, ports and `DomainException` | Nothing |
+| `app` | Use cases | `domain`, and in its tests `infrastructure` for the in-memory adapters |
+| `api` | Routes, DTOs, error responses and the session | `app` |
+| `infrastructure` | Adapters for the ports, tables and the database connection | `domain` |
+| `bootstrap` | `main()`, settings and `Wiring.kt` | `api`, `infrastructure` |
+
+`api` never sees `infrastructure`, so a route cannot reach the database past a use case, and Gradle stops it at compile time. Only `bootstrap` sees both and plugs an adapter into every port. The ports live in `domain`, next to the entities they speak about, so `infrastructure` implements them without knowing the use cases.
+
+Features are packages, not modules: `catalog` is a package in `domain`, `app`, `api` and `infrastructure`. To add one, add a package of its name to each module, build its use cases in `Wiring.kt` and add its routes in `Application.kt`. `bootstrap/src/test/kotlin/ArchitectureTest.kt` checks with Konsist that each layer uses only the layers below it, that `domain` and `app` import no framework, that `api` never touches Exposed, that `infrastructure` uses no kotlinx.serialization and no Ktor outside `Database.kt`, and that no feature package imports another.
+
+Everything else on this page holds for layers too: use cases, ports, `DomainException`, settings, owners and contract tests work the same, only in other modules.
+
 ## Tests
 
-Use cases need neither Ktor nor a database, so their tests use the in-memory adapters, as `CreateNoteTest` shows. `ApplicationTest` drives the whole app with Ktor's `testApplication`.
+Use cases need neither Ktor nor a database, so their tests use the in-memory adapters, as `CreateProductTest` shows. `ApplicationTest` drives the whole app with Ktor's `testApplication`.
 
 Every adapter of a port must behave the same, so the tests for a port are written once, as an abstract contract, and run against each adapter:
 
@@ -9903,6 +9967,8 @@ install(Svelte) {
 | [Status](#status-endpoint) | `/_ktor-svelte/status` | Off | This machine, or [whom you allow](#who-may-see-internal-endpoints) |
 | [Health](#health-endpoint) | `/_ktor-svelte/health` | Off | Everyone |
 | [API docs](#api-docs) | `/api/docs` | Off | Development only, or [whom you allow](#who-may-see-internal-endpoints) |
+| [Dev dashboard](https://nijasc.github.io/ktor-svelte/guide/dev-workflow#dev-dashboard) | `/_ktor-svelte/dev` | On while ktor-svelte proxies to Vite | This machine, unless `dev { allowRemote = true }` |
+| [Route table](https://nijasc.github.io/ktor-svelte/guide/dev-workflow#route-table) | `/_ktor-svelte/routes` | On in development | This machine |
 
 ## Sitemap and robots.txt
 
@@ -10431,6 +10497,8 @@ dev { slowApiCall = 200.milliseconds }
 
 An **API** button in the bottom right corner of the page opens the dev panel. It only exists while ktor-svelte proxies to Vite, so production pages never contain it. Turn it off with `dev { panel = false }`.
 
+The panel is made for a quick look while you use a page. **Dashboard** in its head opens the [dev dashboard](#dev-dashboard) in a new tab: every part below on a full page, plus what the app knows about itself.
+
 | Part | What it gives you |
 |---|---|
 | [Request log](#request-log) | The last 100 API calls, with status, timing, size, validation errors, SQL cost and duplicates |
@@ -10681,6 +10749,33 @@ Two more sections appear when the matching library is on:
 - **Theme colors**, with [DaisyUI](https://nijasc.github.io/ktor-svelte/features/frontend-libraries#daisyui): a color picker for each theme color that recolors the open page at once, and **Copy for Gradle** to take the result into `build.gradle.kts`.
 - **Not translated**, with [i18n](https://nijasc.github.io/ktor-svelte/features/frontend-libraries#i18n), when you look at the app in another language than the default one: the messages on the page whose text is the same as in the default language.
 
+## Dev dashboard
+
+Open `http://localhost:8080/_ktor-svelte/dev`, or click **Dashboard** in the head of the [dev panel](#the-dev-panel), for one page with every dev feature. Keep it open in a second tab or on a second screen: it reconnects after each restart and loads its data again on its own.
+
+| Section | What it shows |
+|---|---|
+| Overview | What needs your attention first: compile errors, calls that failed on the server, a failing health check, Vite not answering, pending or failed migrations, pages hidden by a route, warm-up calls that failed and TypeScript that was not generated. Below that: health, Vite, calls, heap, uptime, the app version and build, the versions of ktor-svelte, Ktor, Kotlin and Java, [startup timing](#startup-timing), warm-up and the [settings in effect](#settings-at-startup) |
+| Requests | The API calls live, filtered by method, status or text. Pick one for its timing, request ID, answer size and largest fields, SQL statements, validation errors and exception, with the route and each stack frame of your own code a click away from your editor |
+| Performance | The slowest routes, count, average and p95 per route, the [slow calls](#slow-api-calls) with the file behind each, [web vitals](https://nijasc.github.io/ktor-svelte/guide/monitoring#page-timings) and how many calls the origin check, the body limit and the rate limit refused |
+| Runtime | Heap, with a chart of the last three minutes, threads by state and the garbage collectors, with **Collect garbage** |
+| Routes | Every Ktor route and SvelteKit page, who may open it from `guards { }` and `permissions`, the file behind it, Ktor routes that hide a page, and links to the API docs and the [route table](#route-table) |
+| Configuration | Every `install(Svelte)` setting next to its default, the ones you changed highlighted, and the [public config](https://nijasc.github.io/ktor-svelte/features/runtime-config) the frontend gets |
+| Environment | The variables the app reads through [`environment { }`](https://nijasc.github.io/ktor-svelte/features/runtime-config#environment-variables), with description, type, default and whether each is set, then the config, environment variables and system properties it sees. Secrets are hidden as in the panel |
+| Database | Which Flyway migrations ran, which are pending, and whether the last one failed |
+| Emails | The [caught emails](#emails), with the HTML in a sandboxed frame, the text and the HTML source |
+| Frontend | Kotlin compile errors as they happen, the result of the last [TypeScript generation](https://nijasc.github.io/ktor-svelte/features/typescript) with the files it changed, languages, themes, the Lucide icon names you can use and every [mounted frontend](https://nijasc.github.io/ktor-svelte/guide/multiple-frontends) with its Vite address and build |
+| Cookies | What this browser sends, as the server reads it, with **Clear** per cookie or for all |
+| Tools | Clear site data, collect garbage, clear the caught emails or the cookies, and copy the versions and settings as text for a bug report |
+
+- Each section says how to turn its feature on when it is off, with the line to add and a button that copies it.
+- It follows the light or dark setting of the system. The theme menu in its header picks light or dark for this browser instead.
+- Only the section you look at is loaded and refreshed. While the tab is hidden, it stops refreshing and closes its live connections.
+- It exists under the same rules as the panel: only while ktor-svelte proxies to Vite with `dev { panel = true }`, and only for this machine unless `dev { allowRemote = true }`. It is served by the Ktor app itself, so it also works when the SvelteKit app does not build.
+- **Replay** in the dashboard repeats GET calls only. It did not see the body of other calls; replay those from the panel of the page that made them.
+- The cookie list shows what the browser sends to `/_ktor-svelte/dev`. Cookies with a narrower path, such as `Path=/api`, show in the panel instead.
+- Keys: `/` filters the list, `r` loads the section again, `[` and `]` go to the previous and next section, and the arrow keys move through the requests.
+
 ## Generate a migration
 
 With Flyway and Exposed, you change a table in Kotlin and then write the SQL for the change by hand. `generateMigrations` writes it for you. Turn it on in the build; projects made by the installer with Flyway have it on already:
@@ -10928,7 +11023,7 @@ Everything on this page that you can turn on or off, in one place. Gradle settin
 | `url` | Ktor | `"http://localhost:5173"` | Vite address. `KTOR_SVELTE_DEV_SERVER` overrides it |
 | `mode` | Ktor | `DevMode.Auto` | When the proxy is on: `Auto`, `Always`, `Never` |
 | `allowRemote` | Ktor | `false` | Lets other machines use the dev proxy |
-| `panel` | Ktor | `true` | The dev panel |
+| `panel` | Ktor | `true` | The dev panel and the dev dashboard at `/_ktor-svelte/dev` |
 | `errorOverlay` | Ktor | `true` | Server exceptions as a browser overlay. Needs `panel` |
 | `browserLogs` | Ktor | `true` | Browser console in the server log |
 | `refreshAfterRestart` | Ktor | `true` | Open pages rerun their `load` after a restart |
@@ -14765,7 +14860,7 @@ See [Dev workflow](https://nijasc.github.io/ktor-svelte/guide/dev-workflow).
 | `dev.mode` | `DevMode.Auto` | `Auto` follows Ktor's development mode. `Always` and `Never` force it |
 | `dev.allowRemote` | `false` | Lets other machines use the dev proxy, and lets `dev.url` point at another machine |
 | `dev.slowApiCall` | `500.milliseconds` | Logs API calls that take longer than this in development. `null` turns it off |
-| `dev.panel` | `true` | Shows the [dev panel](https://nijasc.github.io/ktor-svelte/guide/dev-workflow#the-dev-panel) of recent API calls, with status, timing and validation errors, on pages proxied from Vite |
+| `dev.panel` | `true` | Shows the [dev panel](https://nijasc.github.io/ktor-svelte/guide/dev-workflow#the-dev-panel) of recent API calls, with status, timing and validation errors, on pages proxied from Vite, and serves the [dev dashboard](https://nijasc.github.io/ktor-svelte/guide/dev-workflow#dev-dashboard) at `/_ktor-svelte/dev` |
 | `dev.browserLogs` | `true` | Sends browser console output, uncaught errors and unhandled rejections from pages proxied from Vite to the app's log |
 | `dev.refreshAfterRestart` | `true` | After the app restarts in development, open pages rerun their `load` functions, so a Kotlin change shows up without a manual reload |
 | `dev.errorOverlay` | `true` | Shows the Kotlin exception of a failed API call in the browser, in development. Needs `dev.panel` |
@@ -15702,6 +15797,7 @@ What each release was built and tested with, read from the release's tagged sour
 
 | ktor-svelte | Ktor | Kotlin | JVM | Gradle tested | SvelteKit |
 |---|---|---|---|---|---|
+| 1.10.0 | 3.6+ (tested 3.6.2) | 2.3+ (built with 2.4.21) | 17+ | 8.14.6, 9.9.3 | 3.x (tested 3.1.1) |
 | 1.9.0 | 3.6+ (tested 3.6.1) | 2.3+ (built with 2.4.21) | 17+ | 8.14.6, 9.9.2 | 3.x (tested 3.1.1) |
 | 1.8.0 | 3.6+ (tested 3.6.1) | 2.3+ (built with 2.4.21) | 17+ | 8.14.6, 9.9.2 | 3.x (tested 3.1.1) |
 | 1.7.0 | 3.6+ (tested 3.6.1) | 2.3+ (built with 2.4.21) | 17+ | 8.14.6, 9.9.2 | 3.x (tested 3.1.1) |
