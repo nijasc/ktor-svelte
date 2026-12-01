@@ -224,7 +224,7 @@ public class Setup {
         Files.createDirectories(directory);
         writeWrapper(directory, versions);
         Files.writeString(directory.resolve("settings.gradle.kts"), settings(name, conventions, hexagon, auth));
-        Files.writeString(directory.resolve("gradle.properties"), "org.gradle.configuration-cache=true\nkotlin.code.style=official\n");
+        Files.writeString(directory.resolve("gradle.properties"), "org.gradle.configuration-cache=true\norg.gradle.jvmargs=-Xmx2g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8\nkotlin.code.style=official\n");
         Files.writeString(directory.resolve(".gitignore"), GITIGNORE);
         Files.writeString(directory.resolve(".editorconfig"), EDITORCONFIG);
         Files.writeString(directory.resolve("gradle/libs.versions.toml"), versionCatalog(versions, auth, database, flyway, flatPackages, conventions, hexagon, extras.exposedTime()));
