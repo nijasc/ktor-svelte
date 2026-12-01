@@ -105,7 +105,7 @@ Every project also gets a Gradle version catalog, JSON and typed error responses
 
 ## Build the command
 
-Walk through the steps, or skip to the command at any point, and copy the command for your system. Every step starts with the defaults, and the command skips every question. The page address keeps your answers, so the link on the last step opens the same choices for a teammate.
+Walk through the steps, or skip to the command at any point, and copy the command for your system. Every step starts with the defaults, and the command skips every question. The project structure next to the steps follows every answer and highlights the files a change adds, so you see what the script will write before you run it. The page address keeps your answers, so the link on the last step opens the same choices for a teammate.
 
 <SetupBuilder />
 
