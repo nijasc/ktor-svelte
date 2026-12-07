@@ -95,6 +95,7 @@ const ICONS = {
     emails: 'M3 5h18v14H3zM3 7l9 6 9-6',
     frontend: 'M3 3h18v18H3zM3 9h18M9 21V9',
     cookies: 'M12 2a10 10 0 1 0 10 10 4 4 0 0 1-5-5 4 4 0 0 1-5-5zM8.5 8.5h.01M16 15.5h.01M12 12h.01M11 17h.01M7 14h.01',
+    translations: 'M5 8l6 6M4 14l6-6 2-3M2 5h12M7 2h1M22 22l-5-10-5 10M14 18h6',
     tools: 'M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z'
 };
 
@@ -280,6 +281,7 @@ const state = {
     status: null,
     app: null,
     frontend: null,
+    translations: null,
     migrations: null,
     emails: null,
     runtime: null,
@@ -426,6 +428,8 @@ function updateBadges() {
     const migrations = state.migrations;
     badge('database', migrations?.failed ? '!' : migrations?.pending, migrations?.failed ? 'bad' : 'warn');
     badge('emails', state.emails?.length);
+    const gaps = translationGaps(state.translations);
+    badge('translations', gaps.missing || gaps.broken || gaps.untranslated, gaps.missing || gaps.broken ? 'bad' : 'warn');
     badge('overview', alerts().filter((alert) => alert.tone === 'bad').length, 'bad');
 }
 
@@ -447,10 +451,28 @@ function alerts() {
     for (const shadow of state.app?.shadowedPages ?? []) list.push({ tone: 'warn', text: `The Ktor route GET ${shadow.route} hides the page ${shadow.page}.`, href: '#routes' });
     const problems = (state.app?.warmUp?.results ?? []).filter((result) => result.problem);
     if (problems.length > 0) list.push({ tone: 'warn', text: `Warm-up: ${problems.map((result) => `GET ${result.path} ${result.problem}`).join(', ')}.`, href: '#overview' });
+    const gaps = translationGaps(state.translations);
+    if (gaps.missing) list.push({ tone: 'bad', text: `${gaps.missing} translation${gaps.missing === 1 ? ' is' : 's are'} missing, so the build fails.`, href: '#translations' });
+    else if (gaps.broken) list.push({ tone: 'bad', text: `${gaps.broken} translation${gaps.broken === 1 ? ' has' : 's have'} broken parameters or plurals.`, href: '#translations' });
     for (const run of state.frontend?.typescript?.runs ?? []) {
         if (!run.succeeded) list.push({ tone: 'bad', text: `TypeScript was not generated: ${run.problem ?? 'see the server log'}`, href: '#frontend' });
     }
     return list;
+}
+
+function translationGaps(data) {
+    const gaps = { missing: 0, broken: 0, untranslated: 0 };
+    if (!data?.ready) return gaps;
+    for (const message of data.messages) {
+        const base = message.values[data.default];
+        for (const locale of data.locales) {
+            const value = message.values[locale];
+            if (value === null || value === undefined || value.trim() === '') gaps.missing++;
+            else if (message.problems[locale]) gaps.broken++;
+            else if (locale !== data.default && value === base) gaps.untranslated++;
+        }
+    }
+    return gaps;
 }
 
 function renderNav() {
@@ -1708,7 +1730,7 @@ function i18nCard(i18n) {
     if (!i18n?.locales?.length) return card('Languages', {}, empty('i18n is off.', 'Enable i18n in Gradle for typed messages, plurals and locale formats.', 'svelte {\n    libraries {\n        i18n { }\n    }\n}'));
     return card(
         'Languages',
-        {},
+        { tools: h('a', { href: '#translations', text: 'Translations' }) },
         kv([
             ['Default', i18n.default ? h('code', { text: i18n.default }) : null],
             ['Chosen by', i18n.urlPrefix ? 'a URL prefix, such as /de/about' : 'a cookie and the browser language'],
@@ -1771,6 +1793,1063 @@ function frontendsCard(frontends) {
         )
     );
 }
+
+const TRANSLATIONS = `${BASE}/translations`;
+const IGNORED_TEXTS_KEY = 'ktor-svelte-dev-ignored-texts';
+const KEPT_TEXTS_KEY = 'ktor-svelte-dev-kept-texts';
+const MESSAGE_KEY = /^[A-Za-z][A-Za-z0-9_-]*$/;
+const SHOWN_MESSAGES = 150;
+
+function readStoredSet(name) {
+    try {
+        const saved = JSON.parse(localStorage.getItem(name) ?? '[]');
+        return new Set(Array.isArray(saved) ? saved : []);
+    } catch {
+        return new Set();
+    }
+}
+
+function writeStoredSet(name, set) {
+    try {
+        localStorage.setItem(name, JSON.stringify([...set]));
+    } catch {
+        return;
+    }
+}
+
+async function postJson(path, payload) {
+    try {
+        const response = await fetch(path, { method: 'POST', headers: { ...DEV_HEADER, 'content-type': 'application/json', accept: 'application/json' }, body: JSON.stringify(payload) });
+        const text = await response.text();
+        if (!response.ok) return { ok: false, status: response.status, error: text || `The app answered ${response.status}.` };
+        return { ok: true, data: text ? JSON.parse(text) : {} };
+    } catch {
+        return { ok: false, status: 0, error: 'The app did not answer. It may be restarting, try again in a moment.' };
+    }
+}
+
+function messageFunction(key) {
+    return key
+        .split(/[-_]/)
+        .filter(Boolean)
+        .map((part, index) => (index === 0 ? part[0].toLowerCase() + part.slice(1) : part[0].toUpperCase() + part.slice(1)))
+        .join('');
+}
+
+function closingBrace(text, open) {
+    let depth = 0;
+    for (let at = open; at < text.length; at++) {
+        if (text[at] === '{') depth++;
+        else if (text[at] === '}' && --depth === 0) return at;
+    }
+    return -1;
+}
+
+function pluralForms(body) {
+    const forms = {};
+    let at = 0;
+    while (at < body.length) {
+        const open = body.indexOf('{', at);
+        if (open < 0) return body.slice(at).trim() ? null : forms;
+        const close = closingBrace(body, open);
+        if (close < 0) return null;
+        forms[body.slice(at, open).trim()] = body.slice(open + 1, close);
+        at = close + 1;
+    }
+    return forms;
+}
+
+function messageShape(text) {
+    const names = new Set();
+    const problems = [];
+    const walk = (part) => {
+        let at = 0;
+        while (at < part.length) {
+            const open = part.indexOf('{', at);
+            if (open < 0) return;
+            const close = closingBrace(part, open);
+            if (close < 0) {
+                problems.push('a { is never closed');
+                return;
+            }
+            const inner = part.slice(open + 1, close);
+            const plural = /^\s*([A-Za-z_][A-Za-z0-9_]*)\s*,\s*plural\s*,([\s\S]*)$/.exec(inner);
+            if (plural) {
+                names.add(plural[1]);
+                const forms = pluralForms(plural[2]);
+                if (!forms) problems.push(`the plural for {${plural[1]}} cannot be read`);
+                else {
+                    if (!('other' in forms)) problems.push(`the plural for {${plural[1]}} has no 'other' form`);
+                    Object.values(forms).forEach(walk);
+                }
+            } else if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(inner.trim())) {
+                names.add(inner.trim());
+            }
+            at = close + 1;
+        }
+    };
+    walk(text ?? '');
+    return { names: [...names].sort(), problems };
+}
+
+function braces(names) {
+    return names.length ? names.map((name) => `{${name}}`).join(', ') : 'no parameters';
+}
+
+function autosize(area) {
+    area.style.height = 'auto';
+    area.style.height = `${area.scrollHeight + 2}px`;
+}
+
+function plural(count, one, other = `${one}s`) {
+    return `${count} ${count === 1 ? one : other}`;
+}
+
+defineSection({
+    id: 'translations',
+    label: 'Translations',
+    group: 'Browser',
+    intro: 'Every message in every language. Translate, find what is missing, clean up duplicates and unused keys, and turn hardcoded texts into messages.',
+    tab: 'all',
+    filter: '',
+    locale: '',
+    limit: SHOWN_MESSAGES,
+    drafts: new Map(),
+    expanded: new Set(),
+    selectedUnused: null,
+    scan: null,
+    scanKeys: new Map(),
+    scanSelected: new Set(),
+    showIgnored: false,
+    focus: null,
+    adding: false,
+    mount(container) {
+        this.kept = readStoredSet(KEPT_TEXTS_KEY);
+        this.ignored = readStoredSet(IGNORED_TEXTS_KEY);
+        const search = h('input', {
+            class: 'input grow',
+            type: 'search',
+            placeholder: 'Filter by key or text in any language',
+            'aria-label': 'Filter messages',
+            'data-filter': '',
+            value: this.filter,
+            oninput: (event) => {
+                this.filter = event.target.value.toLowerCase();
+                this.limit = SHOWN_MESSAGES;
+                this.draw();
+            }
+        });
+        this.tabs = h('div', { class: 'segmented tx-tabs', role: 'group', 'aria-label': 'Show' });
+        this.localeSelect = h('select', {
+            class: 'input',
+            'aria-label': 'Language',
+            onchange: (event) => {
+                this.locale = event.target.value;
+                this.draw();
+            }
+        });
+        this.newButton = button('New message', () => {
+            this.adding = !this.adding;
+            this.focus = null;
+            this.draw();
+            this.body.querySelector('[data-new-key]')?.focus();
+        });
+        container.append(pageHead(this, this.newButton, refreshButton(() => this.refresh())), h('div', { class: 'toolbar' }, search, this.localeSelect), h('div', { class: 'toolbar' }, this.tabs));
+        this.body = body(container);
+        this.bar = h('div', { class: 'tx-bar', hidden: true, role: 'region', 'aria-label': 'Unsaved translations' });
+        container.append(this.bar);
+        this.onKey = (event) => {
+            if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
+                event.preventDefault();
+                void this.saveDrafts();
+            }
+        };
+        this.onUnload = (event) => {
+            if (this.drafts.size === 0) return;
+            event.preventDefault();
+            event.returnValue = '';
+        };
+        document.addEventListener('keydown', this.onKey);
+        window.addEventListener('beforeunload', this.onUnload);
+        this.updateBar();
+    },
+    async refresh(options) {
+        const result = await getJson(TRANSLATIONS);
+        if (result.ok) {
+            this.data = state.translations = result.data;
+        } else if (!this.data) {
+            this.data = null;
+        }
+        if (this.tab === 'extract' && this.data?.ready && (!this.scan || !options?.quiet)) await this.loadScan();
+        updateBadges();
+        this.draw();
+    },
+    async loadScan() {
+        const result = await fetch(`${TRANSLATIONS}/scan`, { headers: { accept: 'application/json' }, cache: 'no-store' }).catch(() => null);
+        if (!result?.ok) {
+            this.scan = { error: result ? await result.text() : 'The app did not answer.' };
+            return;
+        }
+        const scan = await result.json();
+        const previous = this.scanKeys;
+        this.scanKeys = new Map();
+        this.scanSelected = new Set();
+        for (const candidate of scan.candidates) {
+            candidate.id = `${candidate.file}:${candidate.start}:${candidate.original}`;
+            candidate.ignoreId = `${candidate.file}|${candidate.original}`;
+            this.scanKeys.set(candidate.id, previous.get(candidate.id) ?? candidate.key);
+            if (!this.ignored.has(candidate.ignoreId)) this.scanSelected.add(candidate.id);
+        }
+        this.scan = scan;
+    },
+    leave() {
+        document.removeEventListener('keydown', this.onKey);
+        window.removeEventListener('beforeunload', this.onUnload);
+        this.body = null;
+    },
+    draftId(key, locale) {
+        return `${key}\u0000${locale}`;
+    },
+    saved(message, locale) {
+        return message.values[locale] ?? null;
+    },
+    value(message, locale) {
+        const id = this.draftId(message.key, locale);
+        return this.drafts.has(id) ? this.drafts.get(id) : this.saved(message, locale);
+    },
+    keptId(key, locale) {
+        return `${locale}:${key}`;
+    },
+    cellState(message, locale) {
+        const reference = this.data.default;
+        const value = this.value(message, locale);
+        const base = this.value(message, reference);
+        const missing = value === null || value.trim() === '';
+        const kept = this.kept.has(this.keptId(message.key, locale));
+        const same = locale !== reference && !missing && base !== null && value === base && !kept;
+        const shape = missing ? { names: [], problems: [] } : messageShape(value);
+        const baseShape = base === null ? null : messageShape(base);
+        const mismatch = locale !== reference && !missing && baseShape !== null && shape.names.join() !== baseShape.names.join();
+        const problem = shape.problems[0] ?? null;
+        const draft = this.drafts.has(this.draftId(message.key, locale));
+        let note = '';
+        if (problem) note = `Broken: ${problem}`;
+        else if (mismatch) note = `Uses ${braces(shape.names)}, ${reference} uses ${braces(baseShape.names)}`;
+        else if (missing) note = locale === reference ? 'Missing in the default language' : 'Missing';
+        else if (same) note = `Same as ${reference}`;
+        return { value, missing, same, kept, mismatch, problem, draft, note, bad: Boolean(problem || mismatch) };
+    },
+    analyze() {
+        const { locales, default: reference } = this.data;
+        const rows = this.data.messages.map((message) => {
+            const states = Object.fromEntries(locales.map((locale) => [locale, this.cellState(message, locale)]));
+            return {
+                message,
+                states,
+                missing: locales.filter((locale) => states[locale].missing),
+                same: locales.filter((locale) => states[locale].same),
+                bad: locales.filter((locale) => states[locale].bad),
+                orphan: message.values[reference] === null || message.values[reference] === undefined,
+                invalid: !message.valid,
+                unused: !message.used
+            };
+        });
+        const byText = new Map();
+        for (const row of rows) {
+            const text = this.value(row.message, reference)?.trim();
+            if (!text) continue;
+            if (!byText.has(text)) byText.set(text, []);
+            byText.get(text).push(row);
+        }
+        const duplicates = [...byText.entries()].filter(([, group]) => group.length > 1).map(([text, group]) => ({ text, rows: group }));
+        const total = rows.filter((row) => !row.orphan).length;
+        const progress = locales.map((locale) => {
+            const relevant = rows.filter((row) => !row.orphan);
+            const missing = relevant.filter((row) => row.states[locale].missing).length;
+            const same = relevant.filter((row) => row.states[locale].same).length;
+            const done = total - missing - same;
+            return { locale, missing, same, done, total, share: total ? done / total : 1 };
+        });
+        return {
+            rows,
+            duplicates,
+            progress,
+            missing: rows.filter((row) => row.missing.length),
+            untranslated: rows.filter((row) => row.same.length),
+            problems: rows.filter((row) => row.bad.length || row.orphan || row.invalid),
+            unused: rows.filter((row) => row.unused && !row.orphan)
+        };
+    },
+    matches(row) {
+        if (!this.filter) return true;
+        const needle = this.filter;
+        return row.message.key.toLowerCase().includes(needle) || this.data.locales.some((locale) => (this.value(row.message, locale) ?? '').toLowerCase().includes(needle));
+    },
+    drawTabs(analysis) {
+        const counts = {
+            all: analysis.rows.length,
+            missing: analysis.missing.length,
+            untranslated: analysis.untranslated.length,
+            problems: analysis.problems.length,
+            duplicates: analysis.duplicates.length,
+            unused: analysis.unused.length,
+            extract: this.scan?.candidates ? this.scan.candidates.filter((candidate) => !this.ignored.has(candidate.ignoreId)).length : null
+        };
+        const labels = [
+            ['all', 'All'],
+            ['missing', 'Missing'],
+            ['untranslated', 'Not translated'],
+            ['problems', 'Problems'],
+            ['duplicates', 'Duplicates'],
+            ['unused', 'Unused'],
+            ['extract', 'Extract texts']
+        ];
+        this.tabs.replaceChildren(
+            ...labels.map(([value, label]) =>
+                h(
+                    'button',
+                    {
+                        type: 'button',
+                        'aria-pressed': String(this.tab === value && !this.focus),
+                        onclick: async () => {
+                            this.tab = value;
+                            this.focus = null;
+                            this.limit = SHOWN_MESSAGES;
+                            this.draw();
+                            if (value === 'extract' && !this.scan) {
+                                await this.loadScan();
+                                this.draw();
+                            }
+                        }
+                    },
+                    label,
+                    counts[value] === null || counts[value] === undefined ? null : h('span', { class: `tx-count ${value !== 'all' && value !== 'extract' && counts[value] ? (value === 'missing' || value === 'problems' ? 'bad' : 'warn') : ''}`.trim(), text: String(counts[value]) })
+                )
+            )
+        );
+        const showLocale = this.tab === 'missing' || this.tab === 'untranslated' || this.tab === 'all';
+        this.localeSelect.hidden = !showLocale || this.data.locales.length < 2 || Boolean(this.focus);
+        const others = this.data.locales.filter((locale) => locale !== this.data.default);
+        if (this.locale && !others.includes(this.locale)) this.locale = '';
+        this.localeSelect.replaceChildren(h('option', { value: '', text: 'Every language' }), ...others.map((locale) => h('option', { value: locale, text: locale })));
+        this.localeSelect.value = this.locale;
+    },
+    draw() {
+        if (!this.body) return;
+        const data = this.data;
+        if (!data) {
+            this.tabs.replaceChildren();
+            this.localeSelect.hidden = true;
+            this.body.replaceChildren(empty('Translations are not available.', 'They need the dev panel: dev { panel = true }.'));
+            return;
+        }
+        if (!data.enabled) {
+            this.tabs.replaceChildren();
+            this.localeSelect.hidden = true;
+            this.newButton.hidden = true;
+            this.body.replaceChildren(card('Translations', {}, empty('i18n is off.', 'Turn it on in Gradle to get typed messages in Svelte and Kotlin, and to manage them here.', 'svelte {\n    libraries {\n        i18n {\n            locales("en", "de")\n        }\n    }\n}')));
+            return;
+        }
+        if (!data.ready) {
+            this.tabs.replaceChildren();
+            this.localeSelect.hidden = true;
+            this.newButton.hidden = true;
+            this.body.replaceChildren(card('Translations', {}, empty('The app does not know where the frontend is.', 'Start it through Gradle, so it can read and write the message files.', './gradlew svelteDevAll')));
+            return;
+        }
+        this.newButton.hidden = false;
+        const analysis = (this.analysis = this.analyze());
+        this.drawTabs(analysis);
+        const parts = [this.fileAlerts()];
+        if (this.focus) {
+            parts.push(this.focusView());
+        } else {
+            if (this.adding) parts.push(this.newMessageCard());
+            if (this.tab !== 'extract') parts.push(this.progressTiles(analysis.progress));
+            if (this.tab === 'all') parts.push(this.messagesCard(analysis.rows.filter((row) => this.matches(row)), 'Messages', `${data.directory}, compared with ${data.default}`, null, this.visibleLocales()));
+            if (this.tab === 'missing') parts.push(this.missingCard(analysis));
+            if (this.tab === 'untranslated') parts.push(this.untranslatedCard(analysis));
+            if (this.tab === 'problems') parts.push(this.problemsCard(analysis));
+            if (this.tab === 'duplicates') parts.push(this.duplicatesCard(analysis));
+            if (this.tab === 'unused') parts.push(this.unusedCard(analysis));
+            if (this.tab === 'extract') parts.push(this.extractView());
+        }
+        this.body.replaceChildren(...parts.flat().filter(Boolean));
+        for (const area of this.body.querySelectorAll('textarea.tx-input')) autosize(area);
+        this.updateBar();
+    },
+    fileAlerts() {
+        const problems = (this.data.files ?? []).filter((file) => file.problem || !file.exists);
+        if (problems.length === 0) return null;
+        return h(
+            'div',
+            { class: 'alerts' },
+            problems.map((file) => h('div', { class: 'alert bad' }, pill('File', 'bad'), h('span', { class: 'alert-text' }, h('code', { text: file.file }), ` ${file.problem ?? 'does not exist yet. Saving a translation creates it.'}`)))
+        );
+    },
+    progressTiles(progress) {
+        return h(
+            'div',
+            { class: 'tx-progress' },
+            progress.map((entry) => {
+                const isDefault = entry.locale === this.data.default;
+                const tone = entry.missing ? 'bad' : entry.same ? 'warn' : 'ok';
+                const open = entry.missing + entry.same;
+                return h(
+                    'div',
+                    { class: `tile ${tone}` },
+                    h('div', { class: 'tile-label' }, h('span', { text: entry.locale }), isDefault ? pill('default', 'accent') : null),
+                    h('div', { class: 'tile-value', text: isDefault ? plural(entry.total, 'message') : `${Math.floor(entry.share * 100)}%` }),
+                    h('div', { class: 'meter tx-meter' }, h('span', { style: { width: `${entry.share * 100}%` } })),
+                    h('div', { class: 'tile-note', text: open ? [entry.missing ? `${entry.missing} missing` : '', entry.same ? `${entry.same} not translated` : ''].filter(Boolean).join(', ') : 'complete' }),
+                    !isDefault && open ? h('div', { class: 'tx-tile-action' }, button('Translate', () => this.startFocus(entry.locale), { small: true, tone: 'primary', title: `Go through the open ${entry.locale} texts one by one` })) : null
+                );
+            })
+        );
+    },
+    shown(rows) {
+        const visible = rows.slice(0, this.limit);
+        const more = rows.length > visible.length ? h('div', { class: 'tx-more' }, button(`Show ${Math.min(SHOWN_MESSAGES, rows.length - visible.length)} more of ${rows.length - visible.length}`, () => ((this.limit += SHOWN_MESSAGES), this.draw()), { small: true })) : null;
+        return { visible, more };
+    },
+    messagesCard(rows, title, sub, tools, locales = this.data.locales) {
+        if (rows.length === 0) return card(title, { sub, tools }, empty(this.filter ? 'No message matches the filter.' : 'Nothing here.', this.filter ? null : 'Everything in this view is in order.'));
+        const { visible, more } = this.shown(rows);
+        const head = h('tr', {}, h('th', { scope: 'col', text: 'Key' }), locales.map((locale) => h('th', { scope: 'col' }, locale, locale === this.data.default ? h('span', { class: 'faint', text: ' default' }) : null)));
+        const bodyRows = visible.flatMap((row) => this.messageRows(row, locales));
+        return card(title, { sub: `${sub}. ${visible.length} of ${rows.length} shown`, tools, flush: true }, h('div', { class: 'table-wrap' }, h('table', { class: 'tx-table' }, h('thead', {}, head), h('tbody', {}, bodyRows))), more);
+    },
+    messageRows(row, locales) {
+        const message = row.message;
+        const open = this.expanded.has(message.key);
+        const key = h(
+            'td',
+            { class: 'tx-key' },
+            h('button', { type: 'button', class: 'link-button', 'aria-expanded': String(open), title: 'Show uses, rename or delete', onclick: () => (open ? this.expanded.delete(message.key) : this.expanded.add(message.key), this.draw()) }, message.key),
+            h('span', { class: 'tx-fn', text: `m.${message.function}()` }),
+            h(
+                'span',
+                { class: 'chips tx-flags' },
+                message.usageCount ? pill(plural(message.usageCount, 'use'), '') : row.unused ? pill('unused', 'warn') : pill('used by name', ''),
+                row.orphan ? pill(`not in ${this.data.default}`, 'bad') : null,
+                row.invalid ? pill('invalid key', 'bad') : null
+            )
+        );
+        const tr = h('tr', { 'data-key': message.key }, key, locales.map((locale) => this.editorCell(message, locale)));
+        if (!open) return [tr];
+        return [tr, h('tr', { class: 'tx-detail' }, h('td', { colspan: String(locales.length + 1) }, this.detail(row)))];
+    },
+    editorCell(message, locale) {
+        const cell = h('td', { class: 'tx-cell' });
+        const area = h('textarea', {
+            class: 'tx-input',
+            rows: '1',
+            spellcheck: 'true',
+            lang: locale,
+            'aria-label': `${message.key} in ${locale}`,
+            placeholder: locale === this.data.default ? 'Text in the default language' : this.value(message, this.data.default) ?? '',
+            value: this.value(message, locale) ?? '',
+            oninput: (event) => {
+                this.setDraft(message, locale, event.target.value);
+                autosize(event.target);
+                this.updateRow(cell.closest('tr'), message);
+            },
+            onkeydown: (event) => {
+                if (event.key === 'Escape') {
+                    this.drafts.delete(this.draftId(message.key, locale));
+                    event.target.value = this.saved(message, locale) ?? '';
+                    autosize(event.target);
+                    this.updateRow(cell.closest('tr'), message);
+                }
+            }
+        });
+        const note = h('div', { class: 'tx-note' });
+        cell.append(area, note);
+        cell.dataset.locale = locale;
+        this.paintCell(cell, message, locale);
+        return cell;
+    },
+    paintCell(cell, message, locale) {
+        const status = this.cellState(message, locale);
+        cell.classList.toggle('is-missing', status.missing);
+        cell.classList.toggle('is-same', status.same);
+        cell.classList.toggle('is-bad', status.bad);
+        cell.classList.toggle('is-draft', status.draft);
+        const note = cell.querySelector('.tx-note');
+        note.replaceChildren();
+        if (status.note) note.append(status.note);
+        if (status.same) {
+            note.append(' ', h('button', { type: 'button', class: 'link-button', title: 'This text is the same in both languages on purpose', onclick: () => this.keep(message.key, locale) }, 'Keep'));
+        }
+        if (status.missing && locale !== this.data.default && this.value(message, this.data.default)) {
+            note.append(' ', h('button', { type: 'button', class: 'link-button', title: `Copy the ${this.data.default} text as a start`, onclick: () => this.fillFromDefault(cell, message, locale) }, `Use ${this.data.default}`));
+        }
+    },
+    updateRow(tr, message) {
+        if (!tr) return;
+        for (const cell of tr.querySelectorAll('.tx-cell')) this.paintCell(cell, message, cell.dataset.locale);
+        this.updateBar();
+    },
+    fillFromDefault(cell, message, locale) {
+        const text = this.value(message, this.data.default) ?? '';
+        this.setDraft(message, locale, text);
+        const area = cell.querySelector('textarea');
+        area.value = text;
+        autosize(area);
+        this.updateRow(cell.closest('tr'), message);
+        area.focus();
+        area.select();
+    },
+    keep(key, locale) {
+        this.kept.add(this.keptId(key, locale));
+        writeStoredSet(KEPT_TEXTS_KEY, this.kept);
+        toast('Marked as the same on purpose in this browser');
+        this.draw();
+    },
+    setDraft(message, locale, text) {
+        const id = this.draftId(message.key, locale);
+        if (text === (this.saved(message, locale) ?? '')) this.drafts.delete(id);
+        else this.drafts.set(id, text);
+    },
+    detail(row) {
+        const message = row.message;
+        const rename = h('input', { class: 'input sm mono', value: message.key, 'aria-label': `New key for ${message.key}`, spellcheck: 'false' });
+        const renameButton = button('Rename', () => this.rename(message.key, rename.value.trim()), { small: true, title: 'Renames the key in every file and the m. calls in your code' });
+        return h(
+            'div',
+            { class: 'tx-detail-body' },
+            h(
+                'div',
+                {},
+                h('div', { class: 'section-label', text: message.usageCount ? `Used in ${plural(message.usageCount, 'place')}` : 'Uses' }),
+                message.usages.length
+                    ? h(
+                          'ul',
+                          { class: 'tx-usages' },
+                          message.usages.map((usage) => h('li', {}, h('button', { type: 'button', class: 'link-button mono', title: 'Open in your editor', onclick: () => openInEditor(usage.path, usage.line) }, `${usage.file}:${usage.line}`))),
+                          message.usageCount > message.usages.length ? h('li', { class: 'faint', text: `and ${message.usageCount - message.usages.length} more` }) : null
+                      )
+                    : h('p', { class: 'note', text: row.unused ? 'Nothing calls it and no source names its key.' : `No m.${message.function}() call, but its name appears in the code, so it counts as used.` })
+            ),
+            h(
+                'div',
+                {},
+                h('div', { class: 'section-label', text: 'Actions' }),
+                h('div', { class: 'tx-actions' }, button('Copy call', () => copyText(this.callFor(message)), { small: true, title: 'Copy the Svelte expression' }), rename, renameButton, button('Delete', () => this.remove([message.key]), { small: true, tone: 'danger' }))
+            )
+        );
+    },
+    callFor(message) {
+        const names = messageShape(this.value(message, this.data.default) ?? '').names;
+        return `{m.${message.function}(${names.length ? `{ ${names.join(', ')} }` : ''})}`;
+    },
+    missingCard(analysis) {
+        const rows = analysis.missing.filter((row) => (!this.locale || row.missing.includes(this.locale)) && this.matches(row));
+        const locale = this.locale;
+        const fillable = rows.filter((row) => this.value(row.message, this.data.default));
+        const tools = [
+            fillable.length
+                ? button(`Fill ${fillable.length} with ${this.data.default}`, () => {
+                      for (const row of fillable) for (const target of row.missing) if (target !== this.data.default && (!locale || target === locale)) this.setDraft(row.message, target, this.value(row.message, this.data.default));
+                      this.draw();
+                  }, { small: true, title: `Copies the ${this.data.default} text, so the build passes. They then show as not translated.` })
+                : null,
+            this.exchangeTools(rows)
+        ];
+        return this.messagesCard(rows, 'Missing translations', 'An empty or absent text fails the build', tools, this.visibleLocales());
+    },
+    untranslatedCard(analysis) {
+        const rows = analysis.untranslated.filter((row) => (!this.locale || row.same.includes(this.locale)) && this.matches(row));
+        return this.messagesCard(rows, 'Not translated', `Texts that are still the same as in ${this.data.default}. Keep marks a text as the same on purpose`, this.exchangeTools(rows), this.visibleLocales());
+    },
+    visibleLocales() {
+        if (!this.locale) return this.data.locales;
+        return [this.data.default, this.locale];
+    },
+    exchangeTools(rows) {
+        const locale = this.locale;
+        if (!locale) return h('span', { class: 'note', text: 'Pick a language to copy or paste texts for a translator' });
+        const open = rows.filter((row) => this.cellState(row.message, locale).missing || this.cellState(row.message, locale).same);
+        return [
+            button('Copy as JSON', () => copyText(JSON.stringify(Object.fromEntries(open.map((row) => [row.message.key, this.value(row.message, this.data.default) ?? ''])), null, 2)), { small: true, title: `The ${this.data.default} texts of these messages, for a translator or a translation tool` }),
+            button('Paste translations', () => this.pasteDialog(locale), { small: true, title: `Paste a JSON object with ${locale} texts by key` })
+        ];
+    },
+    pasteDialog(locale) {
+        const area = h('textarea', { class: 'input tx-paste', rows: '10', placeholder: '{\n  "some-key": "translated text"\n}', 'aria-label': 'Translations as JSON' });
+        const result = h('p', { class: 'note' });
+        const dialog = h(
+            'dialog',
+            { class: 'tx-dialog', 'aria-label': `Paste ${locale} translations` },
+            h('h2', { text: `Paste ${locale} translations` }),
+            h('p', { class: 'note', text: 'A JSON object with keys and texts, such as what Copy as JSON gives, translated. Each text becomes an unsaved change you can check before saving.' }),
+            area,
+            result,
+            h(
+                'div',
+                { class: 'tx-actions end' },
+                button('Cancel', () => dialog.close(), { small: true }),
+                button('Apply', () => {
+                    let parsed;
+                    try {
+                        parsed = JSON.parse(area.value);
+                    } catch (error) {
+                        result.textContent = `That is not JSON: ${error.message}`;
+                        return;
+                    }
+                    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+                        result.textContent = 'Paste one JSON object with keys and texts.';
+                        return;
+                    }
+                    const known = new Map(this.data.messages.map((message) => [message.key, message]));
+                    let applied = 0;
+                    const unknown = [];
+                    for (const [key, text] of Object.entries(parsed)) {
+                        const message = known.get(key);
+                        if (!message || typeof text !== 'string') unknown.push(key);
+                        else {
+                            this.setDraft(message, locale, text);
+                            applied++;
+                        }
+                    }
+                    dialog.close();
+                    toast(`${plural(applied, 'text')} applied${unknown.length ? `, ${unknown.length} unknown key${unknown.length === 1 ? '' : 's'} skipped` : ''}`);
+                    this.draw();
+                }, { small: true, tone: 'primary' })
+            )
+        );
+        dialog.addEventListener('close', () => dialog.remove());
+        document.body.append(dialog);
+        dialog.showModal();
+        area.focus();
+    },
+    problemsCard(analysis) {
+        const rows = analysis.problems.filter((row) => this.matches(row));
+        const orphans = rows.filter((row) => row.orphan);
+        const tools = orphans.length ? button(`Delete ${plural(orphans.length, 'key')} missing in ${this.data.default}`, () => this.remove(orphans.map((row) => row.message.key)), { small: true, tone: 'danger' }) : null;
+        return this.messagesCard(rows, 'Problems', 'Parameters that differ from the default language, broken plurals, invalid keys and keys only some files have. Each of these fails the build', tools);
+    },
+    duplicatesCard(analysis) {
+        const groups = analysis.duplicates.filter((group) => group.text.toLowerCase().includes(this.filter) || group.rows.some((row) => this.matches(row)));
+        if (groups.length === 0) return card('Duplicates', {}, empty(this.filter ? 'No duplicate matches the filter.' : 'No duplicates.', this.filter ? null : `No two keys hold the same ${this.data.default} text.`));
+        return card(
+            'Duplicates',
+            { sub: `${plural(groups.length, 'text')} held by more than one key. Merging keeps one key, points every m. call at it and deletes the others`, flush: true },
+            groups.map((group) => {
+                const sorted = [...group.rows].sort((a, b) => b.message.usageCount - a.message.usageCount || a.message.key.length - b.message.key.length);
+                const name = `keep-${group.text}`;
+                const choices = sorted.map((row, index) =>
+                    h(
+                        'label',
+                        { class: 'check tx-choice' },
+                        h('input', { type: 'radio', name, value: row.message.key, checked: index === 0 }),
+                        h('code', { text: row.message.key }),
+                        h('span', { class: 'faint', text: row.message.usageCount ? plural(row.message.usageCount, 'use') : 'unused' }),
+                        this.data.locales
+                            .filter((locale) => locale !== this.data.default)
+                            .map((locale) => {
+                                const text = this.value(row.message, locale);
+                                return h('span', { class: 'chip', title: locale, text: `${locale}: ${text ?? 'missing'}` });
+                            })
+                    )
+                );
+                const merge = button('Merge', () => {
+                    const into = this.body.querySelector(`input[name="${CSS.escape(name)}"]:checked`)?.value;
+                    if (into) void this.merge(into, sorted.map((row) => row.message.key));
+                }, { small: true });
+                return h('div', { class: 'tx-group' }, h('div', { class: 'tx-group-head' }, h('strong', { text: `"${group.text}"` }), merge), h('div', { class: 'tx-choices' }, choices));
+            })
+        );
+    },
+    unusedCard(analysis) {
+        const rows = analysis.unused.filter((row) => this.matches(row));
+        if (!this.selectedUnused) this.selectedUnused = new Set(rows.map((row) => row.message.key));
+        if (rows.length === 0) return card('Unused messages', {}, empty(this.filter ? 'No unused message matches the filter.' : 'Every message is used.', this.filter ? null : 'Nothing to clean up.'));
+        const selected = rows.filter((row) => this.selectedUnused.has(row.message.key));
+        const all = h('input', {
+            type: 'checkbox',
+            'aria-label': 'Select all',
+            checked: selected.length === rows.length,
+            onchange: (event) => {
+                for (const row of rows) event.target.checked ? this.selectedUnused.add(row.message.key) : this.selectedUnused.delete(row.message.key);
+                this.draw();
+            }
+        });
+        return card(
+            'Unused messages',
+            {
+                sub: 'Nothing calls their function and no source names their key, the same check as ./gradlew svelteVerifyMessages',
+                tools: button(`Delete ${selected.length} selected`, () => this.remove(selected.map((row) => row.message.key)), { small: true, tone: 'danger', disabled: selected.length === 0 }),
+                flush: true
+            },
+            table(
+                [
+                    {
+                        label: '',
+                        cell: (row) =>
+                            h('input', {
+                                type: 'checkbox',
+                                'aria-label': `Select ${row.message.key}`,
+                                checked: this.selectedUnused.has(row.message.key),
+                                onchange: (event) => {
+                                    event.target.checked ? this.selectedUnused.add(row.message.key) : this.selectedUnused.delete(row.message.key);
+                                    this.draw();
+                                }
+                            })
+                    },
+                    { label: 'Key', cell: (row) => h('code', { text: row.message.key }) },
+                    { label: this.data.default, cell: (row) => this.value(row.message, this.data.default) ?? '' },
+                    { label: '', cell: (row) => button('Delete', () => this.remove([row.message.key]), { small: true }) }
+                ],
+                rows
+            ),
+            h('div', { class: 'tx-select-all' }, h('label', { class: 'check' }, all, 'Select all'))
+        );
+    },
+    newMessageCard() {
+        const locales = this.data.locales;
+        const keyInput = h('input', { class: 'input mono', placeholder: 'settings-title', 'aria-label': 'Key', 'data-new-key': '', spellcheck: 'false' });
+        const hint = h('p', { class: 'note' });
+        const fields = Object.fromEntries(locales.map((locale) => [locale, h('textarea', { class: 'input tx-input', rows: '1', lang: locale, 'aria-label': `Text in ${locale}`, placeholder: locale === this.data.default ? 'Required' : `Leave empty to start with the ${this.data.default} text` })]));
+        const check = () => {
+            const key = keyInput.value.trim();
+            const existing = this.data.messages.find((message) => message.key === key || message.function === messageFunction(key || ' '));
+            if (!key) hint.textContent = 'Each key becomes a function: settings-title is m.settingsTitle().';
+            else if (!MESSAGE_KEY.test(key)) hint.textContent = 'Start with a letter, then letters, digits, - and _.';
+            else if (existing) hint.textContent = `${existing.key} already generates m.${existing.function}().`;
+            else hint.textContent = `Becomes m.${messageFunction(key)}().`;
+            return key && MESSAGE_KEY.test(key) && !existing;
+        };
+        keyInput.addEventListener('input', check);
+        check();
+        const add = async () => {
+            if (!check()) return keyInput.focus();
+            const values = Object.fromEntries(locales.map((locale) => [locale, fields[locale].value]));
+            if (!values[this.data.default].trim()) return fields[this.data.default].focus();
+            const result = await postJson(`${TRANSLATIONS}/add`, { key: keyInput.value.trim(), values });
+            if (!result.ok) return toast(result.error);
+            toast(`Added ${keyInput.value.trim()}`);
+            await copyText(`{m.${messageFunction(keyInput.value.trim())}()}`);
+            this.adding = false;
+            this.filter = '';
+            await this.refresh();
+        };
+        return card(
+            'New message',
+            { sub: 'Added to every language file. The call is copied once it is added', tools: button('Close', () => ((this.adding = false), this.draw()), { small: true, tone: 'ghost' }) },
+            h('div', { class: 'tx-new' }, h('label', { class: 'tx-field' }, h('span', { text: 'Key' }), keyInput, hint), locales.map((locale) => h('label', { class: 'tx-field' }, h('span', { text: locale }), fields[locale]))),
+            h('div', { class: 'tx-actions' }, button('Add message', add, { tone: 'primary' }))
+        );
+    },
+    startFocus(locale) {
+        const queue = this.analysis.rows.filter((row) => !row.orphan && (row.states[locale].missing || row.states[locale].same) && this.matches(row)).map((row) => row.message.key);
+        if (queue.length === 0) return toast(`Nothing open in ${locale}`);
+        this.focus = { locale, queue, index: 0, done: 0 };
+        this.adding = false;
+        this.draw();
+    },
+    focusView() {
+        const { locale, queue, index } = this.focus;
+        const reference = this.data.default;
+        const exit = button('Back to the list', () => ((this.focus = null), this.draw()), { small: true });
+        if (index >= queue.length) {
+            return card(`Translating to ${locale}`, { tools: exit }, empty('You went through every open text.', this.drafts.size ? `${plural(this.drafts.size, 'change')} not saved yet.` : 'Nothing left to save.', null, this.drafts.size ? button('Save all', () => this.saveDrafts(), { tone: 'primary' }) : null));
+        }
+        const message = this.data.messages.find((item) => item.key === queue[index]);
+        const source = this.value(message, reference) ?? '';
+        const current = this.value(message, locale);
+        const status = this.cellState(message, locale);
+        const area = h('textarea', { class: 'input tx-input tx-focus-input', lang: locale, 'aria-label': `${message.key} in ${locale}`, spellcheck: 'true' });
+        const drafted = this.drafts.has(this.draftId(message.key, locale));
+        area.value = drafted ? current : status.same ? '' : current ?? '';
+        area.placeholder = source;
+        const shapeNote = h('p', { class: 'note' });
+        const wanted = messageShape(source).names;
+        const check = () => {
+            const names = messageShape(area.value).names;
+            const missing = wanted.filter((name) => !names.includes(name));
+            const extra = names.filter((name) => !wanted.includes(name));
+            shapeNote.className = missing.length || extra.length ? 'note bad-text' : 'note';
+            shapeNote.textContent = !area.value ? (wanted.length ? `Keep the parameters: ${braces(wanted)}` : '') : missing.length || extra.length ? `${missing.length ? `Missing ${braces(missing)}. ` : ''}${extra.length ? `Unknown ${braces(extra)}.` : ''}` : '';
+        };
+        const move = (step) => {
+            this.focus.index = Math.max(0, Math.min(queue.length, this.focus.index + step));
+            this.draw();
+            this.body.querySelector('.tx-focus-input')?.focus();
+        };
+        const next = () => move(1);
+        area.addEventListener('input', () => {
+            if (area.value.trim()) this.setDraft(message, locale, area.value);
+            else this.drafts.delete(this.draftId(message.key, locale));
+            this.updateBar();
+            check();
+            autosize(area);
+        });
+        area.addEventListener('keydown', (event) => {
+            if (event.key === 'Enter' && !event.shiftKey) {
+                event.preventDefault();
+                next();
+            } else if (event.key === 'Escape') {
+                this.focus = null;
+                this.draw();
+            }
+        });
+        check();
+        setTimeout(() => {
+            area.focus();
+            autosize(area);
+        });
+        return h(
+            'div',
+            { class: 'tx-focus' },
+            card(
+                `Translating to ${locale}`,
+                { sub: `${index + 1} of ${queue.length}`, tools: exit },
+                h('div', { class: 'meter' }, h('span', { style: { width: `${(index / queue.length) * 100}%` } })),
+                h('div', { class: 'tx-focus-key' }, h('code', { text: message.key }), status.missing ? pill('missing', 'bad') : pill(`same as ${reference}`, 'warn'), message.usages.slice(0, 3).map((usage) => h('button', { type: 'button', class: 'link-button mono faint', title: 'Open in your editor', onclick: () => openInEditor(usage.path, usage.line) }, `${usage.file}:${usage.line}`))),
+                h('div', { class: 'section-label', text: reference }),
+                h('div', { class: 'tx-source', lang: reference, text: source }),
+                h('div', { class: 'section-label', text: locale }),
+                area,
+                shapeNote,
+                h(
+                    'div',
+                    { class: 'tx-actions' },
+                    button('Previous', () => move(-1), { small: true, disabled: index === 0 }),
+                    button('Skip', () => move(1), { small: true }),
+                    status.same ? button('Keep as is', () => (this.kept.add(this.keptId(message.key, locale)), writeStoredSet(KEPT_TEXTS_KEY, this.kept), move(1)), { small: true, title: 'The same text on purpose' }) : null,
+                    button('Use as is', () => {
+                        area.value = source;
+                        area.dispatchEvent(new Event('input'));
+                        area.focus();
+                    }, { small: true, title: `Start from the ${reference} text` }),
+                    h('span', { class: 'tx-spacer' }),
+                    h('span', { class: 'note' }, h('span', { class: 'kbd', text: 'Enter' }), ' next, ', h('span', { class: 'kbd', text: 'Shift+Enter' }), ' new line'),
+                    button('Next', next, { small: true, tone: 'primary' })
+                )
+            )
+        );
+    },
+    extractView() {
+        const scan = this.scan;
+        if (!scan) return card('Hardcoded texts', {}, loading());
+        if (scan.error) return card('Hardcoded texts', {}, empty('The scan failed.', scan.error));
+        const reference = new Map(this.data.messages.map((message) => [message.key, this.value(message, this.data.default)]));
+        const functions = new Map(this.data.messages.map((message) => [message.function, message.key]));
+        const candidates = scan.candidates.filter((candidate) => (this.showIgnored || !this.ignored.has(candidate.ignoreId)) && (!this.filter || [candidate.message, candidate.file, this.scanKeys.get(candidate.id)].some((value) => value.toLowerCase().includes(this.filter))));
+        const selected = scan.candidates.filter((candidate) => this.scanSelected.has(candidate.id) && !this.ignored.has(candidate.ignoreId));
+        const planned = new Map();
+        for (const candidate of selected) {
+            const key = this.scanKeys.get(candidate.id);
+            if (!planned.has(key)) planned.set(key, candidate.message);
+        }
+        const keyStatus = (candidate) => {
+            const key = this.scanKeys.get(candidate.id);
+            if (!MESSAGE_KEY.test(key)) return { tone: 'bad', text: 'invalid key', ok: false };
+            const existing = reference.get(key);
+            if (existing !== undefined && existing !== null) return existing === candidate.message ? { tone: 'ok', text: 'reuses message', ok: true } : { tone: 'bad', text: `holds "${existing}"`, ok: false };
+            const owner = functions.get(messageFunction(key));
+            if (owner && owner !== key) return { tone: 'bad', text: `same function as ${owner}`, ok: false };
+            if (planned.get(key) !== undefined && planned.get(key) !== candidate.message) return { tone: 'bad', text: 'used for another text', ok: false };
+            return { tone: 'info', text: 'new message', ok: true };
+        };
+        const blocked = selected.filter((candidate) => !keyStatus(candidate).ok);
+        const files = new Map();
+        for (const candidate of candidates) {
+            if (!files.has(candidate.file)) files.set(candidate.file, []);
+            files.get(candidate.file).push(candidate);
+        }
+        const toolbar = h(
+            'div',
+            { class: 'tx-extract-bar' },
+            h('span', { class: 'note', text: `${plural(scan.candidates.length, 'text')} in ${plural(scan.files, '.svelte file')}. ${selected.length} selected${candidates.length < scan.candidates.length ? `, ${candidates.length} shown` : ''}.` }),
+            h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: this.showIgnored, onchange: (event) => ((this.showIgnored = event.target.checked), this.draw()) }), `Show ignored (${scan.candidates.filter((candidate) => this.ignored.has(candidate.ignoreId)).length})`),
+            h('span', { class: 'tx-spacer' }),
+            button('Select none', () => (this.scanSelected.clear(), this.draw()), { small: true, disabled: selected.length === 0 }),
+            button('Scan again', async () => {
+                this.scan = null;
+                this.draw();
+                await this.loadScan();
+                this.draw();
+            }, { small: true }),
+            button(`Extract ${selected.length}`, () => this.extract(selected), { small: true, tone: 'primary', disabled: selected.length === 0 || blocked.length > 0, title: blocked.length ? 'Fix the keys marked in red first' : `Adds the messages to every language and replaces the texts with m. calls` })
+        );
+        if (scan.candidates.length === 0) return [toolbar, card('Hardcoded texts', {}, empty('No hardcoded texts found.', 'Every text in markup and in attributes such as placeholder, title, alt and aria-label goes through a message.'))];
+        const cards = [...files.entries()].map(([file, items]) => {
+            const fileAll = items.every((candidate) => this.scanSelected.has(candidate.id));
+            return card(
+                file,
+                {
+                    sub: plural(items.length, 'text'),
+                    flush: true,
+                    tools: [
+                        h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: fileAll, onchange: (event) => (items.forEach((candidate) => (event.target.checked && !this.ignored.has(candidate.ignoreId) ? this.scanSelected.add(candidate.id) : this.scanSelected.delete(candidate.id))), this.draw()) }), 'All in file'),
+                        button('Open', () => openInEditor(items[0].path, items[0].line), { small: true, tone: 'ghost' })
+                    ]
+                },
+                table(
+                    [
+                        {
+                            label: '',
+                            cell: (candidate) =>
+                                h('input', {
+                                    type: 'checkbox',
+                                    'aria-label': `Extract ${candidate.message}`,
+                                    disabled: this.ignored.has(candidate.ignoreId),
+                                    checked: this.scanSelected.has(candidate.id),
+                                    onchange: (event) => (event.target.checked ? this.scanSelected.add(candidate.id) : this.scanSelected.delete(candidate.id), this.draw())
+                                })
+                        },
+                        { label: 'Line', num: true, cell: (candidate) => h('button', { type: 'button', class: 'link-button mono', title: 'Open in your editor', onclick: () => openInEditor(candidate.path, candidate.line) }, String(candidate.line)) },
+                        { label: 'Text', cell: (candidate) => h('div', {}, h('div', { text: candidate.message }), candidate.attribute ? h('span', { class: 'faint', text: `${candidate.attribute} attribute` }) : null) },
+                        {
+                            label: 'Key',
+                            cell: (candidate) => {
+                                const status = keyStatus(candidate);
+                                return h(
+                                    'div',
+                                    { class: 'tx-key-edit' },
+                                    h('input', {
+                                        class: 'input sm mono',
+                                        value: this.scanKeys.get(candidate.id),
+                                        'aria-label': `Key for ${candidate.message}`,
+                                        spellcheck: 'false',
+                                        onchange: (event) => {
+                                            this.scanKeys.set(candidate.id, event.target.value.trim());
+                                            this.draw();
+                                        }
+                                    }),
+                                    pill(status.text, status.tone)
+                                );
+                            }
+                        },
+                        {
+                            label: 'Becomes',
+                            cell: (candidate) => {
+                                const key = this.scanKeys.get(candidate.id);
+                                const replacement = MESSAGE_KEY.test(key) ? candidate.replacement.replace(/m\.[A-Za-z_]\w*\(/, `m.${messageFunction(key)}(`) : candidate.replacement;
+                                return h('div', { class: 'tx-change' }, h('code', { class: 'tx-before', text: candidate.original }), h('code', { text: replacement }));
+                            }
+                        },
+                        {
+                            label: '',
+                            cell: (candidate) =>
+                                this.ignored.has(candidate.ignoreId)
+                                    ? button('Unignore', () => this.ignoreText(candidate, false), { small: true, tone: 'ghost' })
+                                    : button('Ignore', () => this.ignoreText(candidate, true), { small: true, tone: 'ghost', title: 'Hide this text from the scan in this browser' })
+                        }
+                    ],
+                    items,
+                    (candidate) => (this.ignored.has(candidate.ignoreId) ? 'tx-ignored' : null)
+                )
+            );
+        });
+        return [toolbar, h('p', { class: 'note tx-explain', text: 'Texts between tags and in placeholder, title, alt, aria-label, label and similar attributes. Expressions inside a text become parameters. Each extracted text is added to every language file, with the original text as a start, and the component imports m from #i18n.' }), ...(cards.length ? cards : [card('Hardcoded texts', {}, empty('No text matches the filter.'))])];
+    },
+    ignoreText(candidate, ignore) {
+        if (ignore) {
+            this.ignored.add(candidate.ignoreId);
+            this.scanSelected.delete(candidate.id);
+        } else {
+            this.ignored.delete(candidate.ignoreId);
+        }
+        writeStoredSet(IGNORED_TEXTS_KEY, this.ignored);
+        this.draw();
+    },
+    async extract(selected) {
+        const items = selected.map((candidate) => ({ file: candidate.file, start: candidate.start, end: candidate.end, original: candidate.original, key: this.scanKeys.get(candidate.id) }));
+        const result = await postJson(`${TRANSLATIONS}/extract`, { items });
+        if (!result.ok) {
+            toast(result.error);
+            if (result.status === 409) await this.loadScan();
+            this.draw();
+            return;
+        }
+        toast(`Extracted ${plural(items.length, 'text')} in ${plural(result.data.files.length, 'file')}`);
+        await this.loadScan();
+        await this.refresh({ quiet: true });
+    },
+    async saveDrafts() {
+        if (this.drafts.size === 0) return toast('Nothing to save');
+        const changes = [...this.drafts.entries()].map(([id, value]) => {
+            const [key, locale] = id.split('\u0000');
+            return { key, locale, value };
+        });
+        const broken = changes.filter((change) => {
+            const message = this.data.messages.find((item) => item.key === change.key);
+            return message && this.cellState(message, change.locale).bad;
+        });
+        if (broken.length && !confirm(`${plural(broken.length, 'text')} has parameters that differ from ${this.data.default} or a broken plural. The build fails until they match. Save anyway?`)) return;
+        if (this.saveButton) this.saveButton.disabled = true;
+        const result = await postJson(`${TRANSLATIONS}/save`, { changes });
+        if (this.saveButton) this.saveButton.disabled = false;
+        if (!result.ok) return toast(result.error);
+        for (const change of changes) {
+            const message = this.data.messages.find((item) => item.key === change.key);
+            if (message) message.values[change.locale] = change.value;
+        }
+        this.drafts.clear();
+        toast(`Saved ${plural(changes.length, 'text')}. Vite and the app pick them up.`);
+        this.draw();
+        setTimeout(() => current === this && this.refresh({ quiet: true }), 1200);
+    },
+    updateBar() {
+        if (!this.bar) return;
+        const count = this.drafts.size;
+        this.bar.hidden = count === 0;
+        if (count === 0) return;
+        this.saveButton = button('Save', () => this.saveDrafts(), { tone: 'primary', small: true, title: 'Save every change (Ctrl+S)' });
+        this.bar.replaceChildren(
+            h('span', {}, h('strong', { text: plural(count, 'unsaved change') }), h('span', { class: 'note', text: ' Ctrl+S saves, Esc in a field undoes it' })),
+            h(
+                'span',
+                { class: 'tx-actions' },
+                button('Discard', () => {
+                    if (!confirm(`Discard ${plural(count, 'unsaved change')}?`)) return;
+                    this.drafts.clear();
+                    this.draw();
+                }, { small: true }),
+                this.saveButton
+            )
+        );
+    },
+    async rename(from, to) {
+        if (!to || to === from) return;
+        if (!MESSAGE_KEY.test(to)) return toast('Start with a letter, then letters, digits, - and _.');
+        const result = await postJson(`${TRANSLATIONS}/rename`, { from, to });
+        if (!result.ok) return toast(result.error);
+        for (const locale of this.data.locales) {
+            const id = this.draftId(from, locale);
+            if (this.drafts.has(id)) {
+                this.drafts.set(this.draftId(to, locale), this.drafts.get(id));
+                this.drafts.delete(id);
+            }
+        }
+        this.expanded.delete(from);
+        this.expanded.add(to);
+        toast(`Renamed to ${to}${result.data.files.length ? `, ${plural(result.data.files.length, 'file')} updated` : ''}`);
+        await this.refresh({ quiet: true });
+    },
+    async remove(keys) {
+        if (keys.length === 0) return;
+        const names = keys.length > 6 ? `${keys.slice(0, 6).join(', ')} and ${keys.length - 6} more` : keys.join(', ');
+        if (!confirm(`Delete ${plural(keys.length, 'message')} from every language file?\n\n${names}`)) return;
+        const result = await postJson(`${TRANSLATIONS}/delete`, { keys });
+        if (!result.ok) return toast(result.error);
+        for (const key of keys) for (const locale of this.data.locales) this.drafts.delete(this.draftId(key, locale));
+        this.selectedUnused = null;
+        toast(`Deleted ${plural(result.data.deleted, 'message')}`);
+        await this.refresh({ quiet: true });
+    },
+    async merge(into, keys) {
+        const others = keys.filter((key) => key !== into);
+        if (!confirm(`Keep ${into}, point the m. calls of ${others.join(', ')} at it, and delete ${others.length === 1 ? 'that key' : 'those keys'}?`)) return;
+        const result = await postJson(`${TRANSLATIONS}/merge`, { into, keys });
+        if (!result.ok) return toast(result.error);
+        toast(`Merged into ${into}${result.data.files.length ? `, ${plural(result.data.files.length, 'file')} updated` : ''}`);
+        await this.refresh({ quiet: true });
+    }
+});
 
 defineSection({
     id: 'cookies',
@@ -1963,7 +3042,7 @@ defineSection({
                     await copyText(diagnostics());
                 }),
                 links,
-                card('Keyboard', {}, kv([[h('span', { class: 'kbd', text: '/' }), 'Filter the list on this page'], [h('span', { class: 'kbd', text: 'r' }), 'Load again'], [h('span', {}, h('span', { class: 'kbd', text: '[' }), ' ', h('span', { class: 'kbd', text: ']' })), 'Previous and next section'], [h('span', {}, h('span', { class: 'kbd', text: 'Up' }), ' ', h('span', { class: 'kbd', text: 'Down' })), 'Move through requests']]))
+                card('Keyboard', {}, kv([[h('span', { class: 'kbd', text: '/' }), 'Filter the list on this page'], [h('span', { class: 'kbd', text: 'r' }), 'Load again'], [h('span', {}, h('span', { class: 'kbd', text: '[' }), ' ', h('span', { class: 'kbd', text: ']' })), 'Previous and next section'], [h('span', {}, h('span', { class: 'kbd', text: 'Up' }), ' ', h('span', { class: 'kbd', text: 'Down' })), 'Move through requests'], [h('span', { class: 'kbd', text: 'Ctrl+S' }), 'Save translations']]))
             )
         );
     }
@@ -2018,6 +3097,10 @@ void getJson(`${BASE}/status`).then((result) => {
 });
 void getJson(`${BASE}/migrations`).then((result) => {
     if (result.ok) state.migrations = result.data;
+    updateBadges();
+});
+void getJson(TRANSLATIONS).then((result) => {
+    if (result.ok) state.translations = result.data;
     updateBadges();
 });
 void loadConfig().then(async () => {
