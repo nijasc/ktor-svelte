@@ -728,6 +728,7 @@ class DevModeBrowserTest {
             "Database" to "Database",
             "Emails" to "Emails",
             "Frontend" to "Frontend",
+            "Translations" to "Translations",
             "Cookies" to "Cookies",
             "Tools" to "Tools",
         ).forEach { (link, title) ->
@@ -750,6 +751,45 @@ class DevModeBrowserTest {
 
         dashboard.navigate("/_ktor-svelte/dev#config")
         assertThat(dashboard.locator("tr.changed").first()).isVisible()
+    }
+
+    @Test
+    fun `the dev dashboard translates messages and turns hardcoded texts into messages`() {
+        val about = File(project, "frontend/src/routes/about/+page.svelte")
+        val english = File(project, "frontend/messages/en.json")
+        val german = File(project, "frontend/messages/de.json")
+        listOf(english, german).forEach { originals.putIfAbsent(it, it.readText()) }
+        try {
+            page.navigate("/_ktor-svelte/dev#translations")
+            assertThat(page.getByRole(AriaRole.HEADING, Page.GetByRoleOptions().setLevel(1))).hasText("Translations")
+            assertThat(page.locator(".tx-progress .tile").last()).containsText("de")
+
+            page.locator(".tx-tabs button").filter(Locator.FilterOptions().setHasText("Not translated")).click()
+            page.getByLabel("Filter messages").fill("about-feature")
+            val cell = page.getByLabel("about-feature in de")
+            assertThat(cell).hasValue("Feature")
+            cell.fill("Funktion")
+            assertThat(page.locator(".tx-bar")).containsText("1 unsaved change")
+            page.keyboard().press("Control+s")
+            waitFor("the German translation in de.json", 30) { "\"about-feature\": \"Funktion\"" in german.readText() }
+
+            change(about) { "$it\n<p id=\"translation-marker\">Written by the translation tools test</p>\n" }
+            waitUntilTheDevLoopIsQuiet()
+            page.navigate("/_ktor-svelte/dev#translations")
+            page.locator(".tx-tabs button").filter(Locator.FilterOptions().setHasText("Extract texts")).click()
+            page.getByLabel("Filter messages").fill("translation tools test")
+            val candidate = page.getByLabel("Extract Written by the translation tools test")
+            assertThat(candidate).isChecked()
+            page.getByRole(AriaRole.BUTTON, Page.GetByRoleOptions().setName("Select none")).click()
+            candidate.check()
+            page.getByRole(AriaRole.BUTTON, Page.GetByRoleOptions().setName("Extract 1")).click()
+            waitFor("the component to call the new message", 30) { "{m.aboutWrittenByTheTranslation()}" in about.readText() }
+            assertContains(english.readText(), "\"about-written-by-the-translation\": \"Written by the translation tools test\"")
+            assertContains(german.readText(), "\"about-written-by-the-translation\": \"Written by the translation tools test\"")
+        } finally {
+            listOf(about, english, german).forEach(::restore)
+        }
+        waitUntilTheDevLoopIsQuiet()
     }
 
     @Test
