@@ -180,6 +180,7 @@ public abstract class KtorSveltePlugin : Plugin<Project> {
         project.pluginManager.withPlugin("application") {
             project.tasks.named("run", JavaExec::class.java) { run ->
                 run.jvmArgumentProviders.add(FrontendDirArgument(extension.frontendDir))
+                run.jvmArgumentProviders.add(MessagesDirArgument(extension.libraries.i18nSettings.messagesDir))
                 run.jvmArgumentProviders.add(FrontendDirectoriesArgument(frontendDirectoryArguments(project, extension)))
                 if (devMode) run.systemProperty(DEVELOPMENT_SYSTEM_PROPERTY, "true")
             }
@@ -853,6 +854,7 @@ public abstract class KtorSveltePlugin : Plugin<Project> {
             task.gradleExecutable.set(gradleExecutablePath(gradleHome))
             task.javaLauncher.set(toolchains.launcherFor(toolchain))
             task.compileErrorsFile.set(project.layout.buildDirectory.file("ktor-svelte/compile-errors.json"))
+            task.messagesDirectory.set(extension.libraries.i18nSettings.messagesDir)
         }
         configureBrowserTests(project, extension, application)
         val a11yRunner =
@@ -1437,6 +1439,18 @@ private class FrontendDirectoriesArgument(
     val arguments: Provider<List<String>>,
 ) : CommandLineArgumentProvider {
     override fun asArguments(): Iterable<String> = arguments.get()
+}
+
+private class MessagesDirArgument(
+    @get:Internal
+    val messagesDir: DirectoryProperty,
+) : CommandLineArgumentProvider {
+    override fun asArguments(): Iterable<String> =
+        listOfNotNull(
+            messagesDir.orNull?.let {
+                "-D$MESSAGES_DIR_SYSTEM_PROPERTY=${it.asFile.absolutePath}"
+            },
+        )
 }
 
 private class FrontendDirArgument(
