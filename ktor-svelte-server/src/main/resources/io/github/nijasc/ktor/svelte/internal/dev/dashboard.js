@@ -2674,7 +2674,7 @@ defineSection({
             }, { small: true }),
             button(`Extract ${selected.length}`, () => this.extract(selected), { small: true, tone: 'primary', disabled: selected.length === 0 || blocked.length > 0, title: blocked.length ? 'Fix the keys marked in red first' : `Adds the messages to every language and replaces the texts with m. calls` })
         );
-        if (scan.candidates.length === 0) return [toolbar, card('Hardcoded texts', {}, empty('No hardcoded texts found.', 'Every text in markup and in attributes such as placeholder, title, alt and aria-label goes through a message.'))];
+        if (scan.candidates.length === 0) return [toolbar, card('Hardcoded texts', {}, empty('No hardcoded texts found.', 'Every text in markup, in attributes such as placeholder, title, alt and aria-label, and in script strings goes through a message.'))];
         const cards = [...files.entries()].map(([file, items]) => {
             const fileAll = items.every((candidate) => this.scanSelected.has(candidate.id));
             return card(
@@ -2701,7 +2701,7 @@ defineSection({
                                 })
                         },
                         { label: 'Line', num: true, cell: (candidate) => h('button', { type: 'button', class: 'link-button mono', title: 'Open in your editor', onclick: () => openInEditor(candidate.path, candidate.line) }, String(candidate.line)) },
-                        { label: 'Text', cell: (candidate) => h('div', {}, h('div', { text: candidate.message }), candidate.attribute ? h('span', { class: 'faint', text: `${candidate.attribute} attribute` }) : null) },
+                        { label: 'Text', cell: (candidate) => h('div', {}, h('div', { text: candidate.message }), candidate.attribute ? h('span', { class: 'faint', text: `${candidate.attribute} attribute` }) : candidate.script ? h('span', { class: 'faint', text: 'in the script' }) : null) },
                         {
                             label: 'Key',
                             cell: (candidate) => {
@@ -2744,7 +2744,7 @@ defineSection({
                 )
             );
         });
-        return [toolbar, h('p', { class: 'note tx-explain', text: 'Texts between tags and in placeholder, title, alt, aria-label, label and similar attributes. Expressions inside a text become parameters. Each extracted text is added to every language file, with the original text as a start, and the component imports m from #i18n.' }), ...(cards.length ? cards : [card('Hardcoded texts', {}, empty('No text matches the filter.'))])];
+        return [toolbar, h('p', { class: 'note tx-explain', text: 'Texts between tags, in placeholder, title, alt, aria-label, label and similar attributes, and in script constants, arrays and objects. Addresses, paths, CSS classes and names such as url, icon or tags are left out. Expressions inside a text become parameters. Each extracted text is added to every language file, with the original text as a start, and the component imports m from #i18n.' }), ...(cards.length ? cards : [card('Hardcoded texts', {}, empty('No text matches the filter.'))])];
     },
     ignoreText(candidate, ignore) {
         if (ignore) {
