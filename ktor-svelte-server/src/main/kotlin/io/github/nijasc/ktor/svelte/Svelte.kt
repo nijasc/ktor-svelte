@@ -52,6 +52,7 @@ import io.github.nijasc.ktor.svelte.internal.dev.devMigrationsRoute
 import io.github.nijasc.ktor.svelte.internal.dev.devRequestRoutes
 import io.github.nijasc.ktor.svelte.internal.dev.devRuntimeRoute
 import io.github.nijasc.ktor.svelte.internal.dev.devStatus
+import io.github.nijasc.ktor.svelte.internal.dev.devTranslationRoutes
 import io.github.nijasc.ktor.svelte.internal.dev.installDevHttps
 import io.github.nijasc.ktor.svelte.internal.dev.installMigrationGeneration
 import io.github.nijasc.ktor.svelte.internal.dev.isLocalCall
@@ -63,6 +64,7 @@ import io.github.nijasc.ktor.svelte.internal.dev.routeTable
 import io.github.nijasc.ktor.svelte.internal.dev.statusJson
 import io.github.nijasc.ktor.svelte.internal.dev.toHtml
 import io.github.nijasc.ktor.svelte.internal.dev.toJson
+import io.github.nijasc.ktor.svelte.internal.dev.translationWorkspace
 import io.github.nijasc.ktor.svelte.internal.frontendErrorRoute
 import io.github.nijasc.ktor.svelte.internal.installApiCompression
 import io.github.nijasc.ktor.svelte.internal.installConfigReport
@@ -550,6 +552,7 @@ public val Svelte: ApplicationPlugin<SvelteConfig> =
                 devRuntimeRoute(allowRemote)
                 devClearSiteDataRoute(allowRemote)
                 caughtEmails?.let { devEmailRoutes(allowRemote, it) }
+                devTranslationRoutes(allowRemote, translationWorkspace(application.libraryConfig), devRequests.sourceFiles)
                 devDashboardRoutes(
                     allowRemote,
                     DevDashboardSources(

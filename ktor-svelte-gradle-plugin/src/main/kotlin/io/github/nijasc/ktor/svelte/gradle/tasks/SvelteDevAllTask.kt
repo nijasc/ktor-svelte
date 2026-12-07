@@ -4,6 +4,7 @@ import io.github.nijasc.ktor.svelte.gradle.COMPILE_ERRORS_SYSTEM_PROPERTY
 import io.github.nijasc.ktor.svelte.gradle.DEVELOPMENT_SYSTEM_PROPERTY
 import io.github.nijasc.ktor.svelte.gradle.DocLink
 import io.github.nijasc.ktor.svelte.gradle.FRONTEND_DIR_SYSTEM_PROPERTY
+import io.github.nijasc.ktor.svelte.gradle.MESSAGES_DIR_SYSTEM_PROPERTY
 import org.gradle.api.GradleException
 import org.gradle.api.file.ConfigurableFileCollection
 import org.gradle.api.file.DirectoryProperty
@@ -146,6 +147,9 @@ public abstract class SvelteDevAllTask : SvelteToolTask() {
 
     @get:Internal
     public abstract val frontendDirectories: MapProperty<String, String>
+
+    @get:Internal
+    public abstract val messagesDirectory: DirectoryProperty
 
     @get:Internal
     public abstract val frontendPorts: MapProperty<String, Int>
@@ -346,7 +350,8 @@ public abstract class SvelteDevAllTask : SvelteToolTask() {
                     "-D$DEVELOPMENT_SYSTEM_PROPERTY=true",
                     "-D$FRONTEND_DIR_SYSTEM_PROPERTY=${frontendDir.get().asFile.path}",
                     "-D$COMPILE_ERRORS_SYSTEM_PROPERTY=${compileErrorsFile.get().asFile.path}",
-                ) + frontendArguments(frontendDirectories.getOrElse(emptyMap()), frontendPorts.getOrElse(emptyMap())) +
+                ) + listOfNotNull(messagesDirectory.orNull?.let { "-D$MESSAGES_DIR_SYSTEM_PROPERTY=${it.asFile.path}" }) +
+                frontendArguments(frontendDirectories.getOrElse(emptyMap()), frontendPorts.getOrElse(emptyMap())) +
                 listOf(
                     "-cp",
                     snapshotOfFolders(appClasspath.files, classpathSnapshots(), ++appStarts).joinToString(File.pathSeparator) { it.path },

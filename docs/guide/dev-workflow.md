@@ -456,6 +456,7 @@ Open `http://localhost:8080/_ktor-svelte/dev`, or click **Dashboard** in the hea
 | Database | Which Flyway migrations ran, which are pending, and whether the last one failed |
 | Emails | The [caught emails](#emails), with the HTML in a sandboxed frame, the text and the HTML source |
 | Frontend | Kotlin compile errors as they happen, the result of the last [TypeScript generation](../features/typescript.md) with the files it changed, languages, themes, the Lucide icon names you can use and every [mounted frontend](multiple-frontends.md) with its Vite address and build |
+| Translations | Every [message](../features/i18n.md) in every language, editable in place, with what is missing, not translated, broken, duplicated or unused, and the hardcoded texts in your components that can become messages. See [Translation tools](../features/i18n.md#translation-tools) |
 | Cookies | What this browser sends, as the server reads it, with **Clear** per cookie or for all |
 | Tools | Clear site data, collect garbage, clear the caught emails or the cookies, and copy the versions and settings as text for a bug report |
 
@@ -465,7 +466,7 @@ Open `http://localhost:8080/_ktor-svelte/dev`, or click **Dashboard** in the hea
 - It exists under the same rules as the panel: only while ktor-svelte proxies to Vite with `dev { panel = true }`, and only for this machine unless `dev { allowRemote = true }`. It is served by the Ktor app itself, so it also works when the SvelteKit app does not build.
 - **Replay** in the dashboard repeats GET calls only. It did not see the body of other calls; replay those from the panel of the page that made them.
 - The cookie list shows what the browser sends to `/_ktor-svelte/dev`. Cookies with a narrower path, such as `Path=/api`, show in the panel instead.
-- Keys: `/` filters the list, `r` loads the section again, `[` and `]` go to the previous and next section, and the arrow keys move through the requests.
+- Keys: `/` filters the list, `r` loads the section again, `[` and `]` go to the previous and next section, the arrow keys move through the requests, and `Ctrl+S` saves the translations you changed.
 
 ## Generate a migration
 
