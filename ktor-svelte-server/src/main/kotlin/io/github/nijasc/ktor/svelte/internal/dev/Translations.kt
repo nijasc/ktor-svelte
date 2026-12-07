@@ -222,6 +222,7 @@ internal class TranslationWorkspace(
                             put("original", candidate.original)
                             put("message", candidate.message)
                             put("attribute", candidate.attribute)
+                            put("script", candidate.inScript)
                             put("key", key)
                             put("existing", existing != null)
                             put("replacement", candidate.replacement(messageFunctionName(key)))

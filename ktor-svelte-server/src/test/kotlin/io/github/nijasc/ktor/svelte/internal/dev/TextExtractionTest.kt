@@ -6,11 +6,11 @@ import kotlin.test.assertTrue
 
 class TextExtractionTest {
     @Test
-    fun `finds text in markup and leaves scripts, styles, code and expressions alone`() {
+    fun `finds text in markup and leaves styles, code and expressions alone`() {
         val source =
             """
             <script lang="ts">
-                const title = 'Not this';
+                const href = '/tasks';
             </script>
 
             <h1>Hello world</h1>
@@ -27,6 +27,76 @@ class TextExtractionTest {
         assertEquals(listOf("Hello world"), found.map { it.message })
         assertEquals(5, found.single().line)
         assertEquals("Hello world", source.substring(found.single().start, found.single().end))
+    }
+
+    @Test
+    fun `finds texts in script constants, arrays and objects`() {
+        val source =
+            """
+            <script lang="ts">
+                import { m } from '#i18n';
+                import Card from '#lib/Card.svelte';
+
+                const heading = 'Latest projects';
+                const projects = [
+                    {
+                        name: 'Homelab',
+                        description: 'Building and upgrading my own homelab',
+                        descriptionLong:
+                            'Hotaru is an energy diary app. ' +
+                            "I've done it all by myself.",
+                        githubUrl: 'https://github.com/x/y',
+                        thumbnailUrl: '/projects/homelab/thumbnail.png',
+                        imageUrls: ['/projects/a.png', '/projects/b.png'],
+                        tags: ['Intel NUC', 'Proxmox']
+                    }
+                ];
+                const steps = ['Plan the work', 'Ship it'];
+                const greeting = `Hello ${'$'}{user.name}, welcome back`;
+                const notice = 'Saved for ' + user.name;
+                const classes = 'flex flex-col gap-4';
+                const rows = [{ where: 'Auth.kt, routing = SvelteRouting.Manual' }, { where: 'src/lib/api, use:field' }];
+                let mode = ${'$'}state('compact');
+                if (mode === 'compact view') console.log('Debug output here');
+                const lookup = labels['Some key'];
+                const headers = { 'Content-Type': 'application/json' };
+            </script>
+            """.trimIndent()
+
+        val found = scanSvelteTexts(source)
+
+        assertEquals(
+            listOf(
+                "Latest projects",
+                "Homelab",
+                "Building and upgrading my own homelab",
+                "Hotaru is an energy diary app. I've done it all by myself.",
+                "Plan the work",
+                "Ship it",
+                "Hello {name}, welcome back",
+                "Saved for {name}",
+            ),
+            found.map { it.message },
+        )
+        val long = found[3]
+        assertTrue(long.original.startsWith("'Hotaru is") && long.original.endsWith("by myself.\""))
+        assertEquals("descriptionLong:", source.substring(0, long.start).trimEnd().substringAfterLast(' '))
+        assertEquals("m.homeHotaru()", long.replacement("homeHotaru"))
+        assertEquals("m.greeting({ name: user.name })", found[6].replacement("greeting"))
+        assertEquals("m.saved({ name: user.name })", found[7].replacement("saved"))
+    }
+
+    @Test
+    fun `skips module scripts and json scripts`() {
+        val source =
+            """
+            <script module>
+                export const title = 'Module level text';
+            </script>
+            <script type="application/ld+json">{ "name": "Some site name" }</script>
+            """.trimIndent()
+
+        assertEquals(emptyList(), scanSvelteTexts(source).map { it.message })
     }
 
     @Test

@@ -171,14 +171,20 @@ class TranslationsTest {
             val page =
                 file(
                     "frontend/src/routes/board/+page.svelte",
-                    "<script lang=\"ts\">\n    let { name } = ${"$"}props();\n</script>\n\n<h1>Welcome {name}</h1>\n<button title=\"Save\">Save</button>\n",
+                    "<script lang=\"ts\">\n    let { name } = ${"$"}props();\n    const intro = 'Plan your week';\n</script>\n\n<h1>Welcome {name}</h1>\n<button title=\"Save\">Save</button>\n",
                 )
 
             val scan = workspace.scan {}
             val candidates = scan.getValue("candidates").jsonArray.map { it.jsonObject }
 
-            assertEquals(listOf("Welcome {name}", "Save", "Save"), candidates.map { it.getValue("message").jsonPrimitive.content })
-            assertEquals(listOf("board-welcome", "save", "save"), candidates.map { it.getValue("key").jsonPrimitive.content })
+            assertEquals(
+                listOf("Plan your week", "Welcome {name}", "Save", "Save"),
+                candidates.map { it.getValue("message").jsonPrimitive.content },
+            )
+            assertEquals(
+                listOf("board-plan-your-week", "board-welcome", "save", "save"),
+                candidates.map { it.getValue("key").jsonPrimitive.content },
+            )
             assertTrue(
                 candidates
                     .last()
@@ -199,7 +205,7 @@ class TranslationsTest {
             )
 
             assertEquals(
-                "<script lang=\"ts\">\n    import { m } from '#i18n';\n    let { name } = ${"$"}props();\n</script>\n\n<h1>{m.boardWelcome({ name })}</h1>\n<button title={m.save()}>{m.save()}</button>\n",
+                "<script lang=\"ts\">\n    import { m } from '#i18n';\n    let { name } = ${"$"}props();\n    const intro = m.boardPlanYourWeek();\n</script>\n\n<h1>{m.boardWelcome({ name })}</h1>\n<button title={m.save()}>{m.save()}</button>\n",
                 page.readText(),
             )
             assertContains(read("frontend/messages/en.json"), "\"board-welcome\": \"Welcome {name}\"")
