@@ -7210,6 +7210,51 @@ A message counts as used when its generated function is called anywhere in the f
 ./gradlew svelteVerifyMessages --strict
 ```
 
+## Translation tools
+
+The **Translations** section of the [dev dashboard](https://nijasc.github.io/ktor-svelte/main/guide/dev-workflow#dev-dashboard) at `/_ktor-svelte/dev#translations` manages the message files while you develop, so you rarely open the JSON by hand.
+
+| Tab | What it is for |
+|---|---|
+| All | Every message with a text field per language. Type to change a text, `Esc` undoes the change in that field, and `Ctrl+S` or **Save** writes every changed text at once. Select a key to see where the code uses it, copy its call, rename it or delete it |
+| Missing | Texts that are empty or absent in a language, which fail the build. **Use en** in a field, or **Fill with en** for all of them, starts from the default text |
+| Not translated | Texts that are still the same as in the default language, as in the [dev panel](#messages-nobody-translated-yet). **Keep** marks one as the same on purpose, in this browser |
+| Problems | Parameters that differ from the default language, plurals that cannot be read or lack `other`, invalid keys and keys only some files have |
+| Duplicates | Keys that hold the same default text. **Merge** keeps the key you pick, points the calls of the others at it and deletes them |
+| Unused | Messages nothing uses, by the same rule as [`svelteVerifyMessages`](#messages-nothing-uses). Delete them one by one or all at once |
+| Extract texts | Hardcoded texts in your `.svelte` files, ready to become messages |
+
+The tiles above the list show how complete each language is. **Translate** on a language goes through its open texts one at a time: the default text, where the code uses it and its parameters are shown, `Enter` moves on and `Shift+Enter` starts a new line. With one language picked, **Copy as JSON** copies the open texts for a translator or a translation tool, and **Paste translations** takes the translated JSON back. Pasted texts are unsaved changes you can check before you save.
+
+### Extracting hardcoded texts
+
+**Extract texts** lists the texts between tags and in the `placeholder`, `title`, `alt`, `aria-label`, `label` and similar attributes of every component, except the files ktor-svelte generates. Each one gets a key from the page or component and its first words, which you can change:
+
+```svelte
+<h1>Welcome back, {user.name}</h1>
+<input placeholder="Search tasks" />
+```
+
+**Extract** adds the messages to every language file, with the original text as a start, imports `m` from `#i18n` and replaces the texts:
+
+```svelte
+<h1>{m.boardWelcomeBack({ name: user.name })}</h1>
+<input placeholder={m.boardSearchTasks()} />
+```
+
+- Expressions inside a text become parameters, named after the variable or the last property.
+- A text that an existing message already holds reuses that message instead of adding a new one.
+- **Ignore** hides a text from the list in this browser, such as a brand name.
+- Texts in `<script>`, `<style>`, `<pre>`, `<code>` and `<textarea>` are left alone, and so are texts without letters.
+
+### How the files are written
+
+- A file keeps the order and the indentation of its keys. A new key goes in alphabetical order when the file already is, and at the end otherwise.
+- **Rename** and **Merge** change the `m.` and `messages.` calls in the frontend and in `src/main/kotlin`. A key written as text, such as `'old-key'`, is not changed.
+- Saving a message file reloads the messages as any other edit does, so under `svelteDevAll` the app restarts. The dashboard waits for it and loads again.
+- The dashboard writes files only for requests from this machine, even with `dev { allowRemote = true }`, and only to the message files and the `.svelte` files under `src`.
+- It finds the files through Gradle, so start the app with `./gradlew svelteDevAll` or `./gradlew run`.
+
 ## LocaleSwitch
 
 With `components()` on, [`LocaleSwitch`](https://nijasc.github.io/ktor-svelte/main/features/components#themetoggle-and-localeswitch) is a ready-made language select. It lists each language under its own name, such as English and Deutsch, and switches with `setLocale`:
@@ -7322,7 +7367,8 @@ The page and the email print the same amount and date the same way, because both
 - A public site where each language should be found by search engines: [`UrlPrefix`](#url-prefix).
 - Prices, invoices and dates that must read the same on the page and in emails: [`#format` and `call.formats`](#numbers-money-and-dates).
 - Error messages from the server in the visitor's language: `call.messages` in a `Problem`.
-- Keeping message files clean: [`svelteVerifyMessages`](#messages-nothing-uses).
+- Keeping message files clean: [`svelteVerifyMessages`](#messages-nothing-uses), or the [translation tools](#translation-tools) of the dev dashboard.
+- Moving an app that started in one language to i18n: [Extract texts](#extracting-hardcoded-texts).
 
 ## Good to know
 
@@ -10815,6 +10861,7 @@ Open `http://localhost:8080/_ktor-svelte/dev`, or click **Dashboard** in the hea
 | Database | Which Flyway migrations ran, which are pending, and whether the last one failed |
 | Emails | The [caught emails](#emails), with the HTML in a sandboxed frame, the text and the HTML source |
 | Frontend | Kotlin compile errors as they happen, the result of the last [TypeScript generation](https://nijasc.github.io/ktor-svelte/main/features/typescript) with the files it changed, languages, themes, the Lucide icon names you can use and every [mounted frontend](https://nijasc.github.io/ktor-svelte/main/guide/multiple-frontends) with its Vite address and build |
+| Translations | Every [message](https://nijasc.github.io/ktor-svelte/main/features/i18n) in every language, editable in place, with what is missing, not translated, broken, duplicated or unused, and the hardcoded texts in your components that can become messages. See [Translation tools](https://nijasc.github.io/ktor-svelte/main/features/i18n#translation-tools) |
 | Cookies | What this browser sends, as the server reads it, with **Clear** per cookie or for all |
 | Tools | Clear site data, collect garbage, clear the caught emails or the cookies, and copy the versions and settings as text for a bug report |
 
@@ -10824,7 +10871,7 @@ Open `http://localhost:8080/_ktor-svelte/dev`, or click **Dashboard** in the hea
 - It exists under the same rules as the panel: only while ktor-svelte proxies to Vite with `dev { panel = true }`, and only for this machine unless `dev { allowRemote = true }`. It is served by the Ktor app itself, so it also works when the SvelteKit app does not build.
 - **Replay** in the dashboard repeats GET calls only. It did not see the body of other calls; replay those from the panel of the page that made them.
 - The cookie list shows what the browser sends to `/_ktor-svelte/dev`. Cookies with a narrower path, such as `Path=/api`, show in the panel instead.
-- Keys: `/` filters the list, `r` loads the section again, `[` and `]` go to the previous and next section, and the arrow keys move through the requests.
+- Keys: `/` filters the list, `r` loads the section again, `[` and `]` go to the previous and next section, the arrow keys move through the requests, and `Ctrl+S` saves the translations you changed.
 
 ## Generate a migration
 
@@ -15853,6 +15900,7 @@ What each release was built and tested with, read from the release's tagged sour
 | ktor-svelte | Ktor | Kotlin | JVM | Gradle tested | SvelteKit |
 |---|---|---|---|---|---|
 | main (unreleased) | 3.6+ (tested 3.6.2) | 2.3+ (built with 2.4.21) | 17+ | 8.14.6, 9.9.3 | 3.x (tested 3.1.1) |
+| 1.10.4 | 3.6+ (tested 3.6.2) | 2.3+ (built with 2.4.21) | 17+ | 8.14.6, 9.9.3 | 3.x (tested 3.1.1) |
 | 1.10.3 | 3.6+ (tested 3.6.2) | 2.3+ (built with 2.4.21) | 17+ | 8.14.6, 9.9.3 | 3.x (tested 3.1.1) |
 | 1.10.2 | 3.6+ (tested 3.6.2) | 2.3+ (built with 2.4.21) | 17+ | 8.14.6, 9.9.3 | 3.x (tested 3.1.1) |
 | 1.10.1 | 3.6+ (tested 3.6.2) | 2.3+ (built with 2.4.21) | 17+ | 8.14.6, 9.9.3 | 3.x (tested 3.1.1) |
