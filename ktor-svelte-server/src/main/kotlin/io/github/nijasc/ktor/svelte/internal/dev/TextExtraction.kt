@@ -49,6 +49,7 @@ private val NAMED_ENTITIES =
 private val INSTANCE_SCRIPT = Regex("<script(\\s[^>]*)?>", RegexOption.IGNORE_CASE)
 private val I18N_IMPORT = Regex("import\\s*\\{([^}]*)\\}\\s*from\\s*(['\"])#i18n\\2\\s*;?")
 private val QUOTE_STYLE = Regex("from\\s*(['\"])")
+private val OTHER_SCRIPT = Regex("\\bmodule\\b|\\btype\\s*=")
 private val LEADING_INDENT = Regex("\\n([ \\t]+)\\S")
 
 internal class TextParameter(
@@ -64,6 +65,7 @@ internal class TextCandidate(
     val message: String,
     val parameters: List<TextParameter>,
     val attribute: String?,
+    val inScript: Boolean = false,
 ) {
     fun call(function: String): String {
         if (parameters.isEmpty()) return "m.$function()"
@@ -71,7 +73,12 @@ internal class TextCandidate(
         return "m.$function({ $arguments })"
     }
 
-    fun replacement(function: String): String = if (attribute == null) "{${call(function)}}" else "$attribute={${call(function)}}"
+    fun replacement(function: String): String =
+        when {
+            inScript -> call(function)
+            attribute == null -> "{${call(function)}}"
+            else -> "$attribute={${call(function)}}"
+        }
 }
 
 private class Piece(
@@ -128,12 +135,16 @@ private fun parameterBase(expression: String): String {
     }
 }
 
-private class MessageBuilder {
+internal class MessageBuilder {
     val text = StringBuilder()
     val parameters = mutableListOf<TextParameter>()
 
     fun literal(value: String) {
         text.append(decodeEntities(value).replace(WHITESPACE, " "))
+    }
+
+    fun raw(value: String) {
+        text.append(value)
     }
 
     fun expression(value: String) {
@@ -289,6 +300,9 @@ private class SvelteScanner(
         if (!selfClosing && name in RAW_ELEMENTS) {
             val closing = source.indexOf("</$name", at, ignoreCase = true)
             if (closing < 0) return source.length
+            if (name == "script" && !OTHER_SCRIPT.containsMatchIn(source.substring(open, at))) {
+                found += scanScriptTexts(source, at, closing, ::lineAt)
+            }
             return source.indexOf('>', closing).let { if (it < 0) source.length else it + 1 }
         }
         return at
