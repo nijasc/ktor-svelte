@@ -220,6 +220,7 @@ public abstract class io/github/nijasc/ktor/svelte/gradle/SvelteExtension {
 	public abstract fun getPackageManager ()Lorg/gradle/api/provider/Property;
 	public abstract fun getPrecompress ()Lorg/gradle/api/provider/Property;
 	public abstract fun getShortTaskNames ()Lorg/gradle/api/provider/Property;
+	public abstract fun getSubresourceIntegrity ()Lorg/gradle/api/provider/Property;
 	public abstract fun getTimingSummary ()Lorg/gradle/api/provider/Property;
 	public abstract fun getUtils ()Lio/github/nijasc/ktor/svelte/gradle/SvelteUtils;
 	public abstract fun getVerifyLeaks ()Lorg/gradle/api/provider/Property;
@@ -479,6 +480,7 @@ public abstract class io/github/nijasc/ktor/svelte/gradle/tasks/SvelteBundleTask
 	public abstract fun getOutputDirName ()Lorg/gradle/api/provider/Property;
 	public abstract fun getPrecompress ()Lorg/gradle/api/provider/Property;
 	public abstract fun getResourceRoot ()Lorg/gradle/api/provider/Property;
+	public abstract fun getSubresourceIntegrity ()Lorg/gradle/api/provider/Property;
 }
 
 public abstract class io/github/nijasc/ktor/svelte/gradle/tasks/SvelteCheckTask : io/github/nijasc/ktor/svelte/gradle/tasks/SvelteToolTask {

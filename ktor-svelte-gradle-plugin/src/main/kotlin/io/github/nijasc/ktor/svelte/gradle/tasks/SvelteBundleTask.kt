@@ -49,6 +49,9 @@ public abstract class SvelteBundleTask : DefaultTask() {
     @get:Input
     public abstract val precompress: Property<Boolean>
 
+    @get:Input
+    public abstract val subresourceIntegrity: Property<Boolean>
+
     @get:OutputDirectory
     public abstract val bundleDirectory: DirectoryProperty
 
@@ -95,8 +98,31 @@ public abstract class SvelteBundleTask : DefaultTask() {
         val root = target.resolve(resourceRoot.getOrElse("ktor-svelte"))
         val publicRoot = root.resolve("public")
         files.forEach { (path, file) -> file.copyTo(publicRoot.resolve(path), overwrite = true) }
-        val compressed = if (precompress.get()) gzipUncompressed(files, publicRoot) else emptyMap()
-        root.resolve("manifest.json").writeText(manifestJson(files + compressed))
+        val copied = files.mapValues { (path, _) -> publicRoot.resolve(path) }
+        val published = if (subresourceIntegrity.get()) addIntegrity(copied) else copied
+        val compressed = if (precompress.get()) gzipUncompressed(published, publicRoot) else emptyMap()
+        root.resolve("manifest.json").writeText(manifestJson(published + compressed))
+    }
+
+    private fun addIntegrity(files: Map<String, File>): Map<String, File> {
+        val hashes = HashMap<String, String?>()
+        val integrityOf = { path: String ->
+            hashes.getOrPut(path) { files[path]?.takeUnless { path.endsWith(".html") }?.let(::sha384Integrity) }
+        }
+        val stale = mutableSetOf<String>()
+        files
+            .filter { (path, _) -> path.endsWith(".html") && !isEncodedVariant(path, files.keys) }
+            .forEach { (path, file) ->
+                val html = file.readText()
+                val checked = withIntegrity(path, html, basePath.orNull, integrityOf)
+                if (checked == html) return@forEach
+                file.writeText(checked)
+                ENCODINGS.map { (_, suffix) -> path + suffix }.filter { it in files }.forEach { variant ->
+                    files.getValue(variant).delete()
+                    stale += variant
+                }
+            }
+        return files - stale
     }
 
     private fun gzipUncompressed(

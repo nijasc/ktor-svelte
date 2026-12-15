@@ -23,6 +23,7 @@ svelte {
     timingSummary = true
     agentsGuide = true
     precompress = true
+    subresourceIntegrity = false
     verifyLeaks = true
     dev {
         port = 5173
@@ -54,6 +55,7 @@ svelte {
 | `timingSummary` | `true` | Ends a build that ran the frontend with a short table of how long each step took. See [Build times](#build-times) |
 | `agentsGuide` | `true` | Writes `src/lib/ktor-svelte/AGENTS.md`, a guide for coding assistants, with the other generated files. Set `false` to leave it out, and `svelteSync` deletes the generated copy. See [Guide for coding assistants](../features/components.md#guide-for-coding-assistants) |
 | `precompress` | `true` | Gzips text files of 1 KiB or more that have no `.br` or `.gz` variant yet, such as SVG, JSON and fonts from `static/`, and keeps the result only when it saves at least 10% |
+| `subresourceIntegrity` | `false` | Adds an `integrity` hash to every stylesheet, preload and module script a page loads from the build, so the browser refuses a file that was changed after the build. See [Subresource Integrity](../security.md#subresource-integrity) |
 | `verifyLeaks` | `true` | Runs `svelteVerifyLeaks` before the build goes into the JAR. See [Secrets in the frontend build](../features/runtime-config.md#secrets-in-the-frontend-build) |
 | `libraries { }` | empty | Tailwind, DaisyUI, Lucide, i18n, typed routes and more. See [Libraries](#libraries) |
 | `utils { }` | empty | Helpers for the Kotlin side, such as `flyway { }`, which adds `generateMigrations`. See [Utils](#utils) |
@@ -272,7 +274,7 @@ These run as part of `jar` and `processResources`, so you rarely call them yours
 | `svelteInstall` | Installs the frontend dependencies from the lockfile |
 | `svelteBuild` | Builds the frontend with `buildScript` |
 | `svelteVerifyLeaks` | Fails when a secret value from the environment or a `.env` file is in the frontend build. Runs after `svelteBuild` while `verifyLeaks` is on. See [Secrets in the frontend build](../features/runtime-config.md#secrets-in-the-frontend-build) |
-| `svelteBundle` | Copies the build into the JAR's resources with its manifest, and precompresses files |
+| `svelteBundle` | Copies the build into the JAR's resources with its manifest, precompresses files and, with `subresourceIntegrity`, adds integrity hashes to pages |
 | `svelteInstallAdmin`, `svelteBuildAdmin`, `svelteBundleAdmin` | The same for each [other frontend](../guide/multiple-frontends.md), named after it. `svelteDevAdmin` starts its Vite |
 | `svelteSync` | Installs configured libraries and writes their generated files. Short name `sync` |
 | `svelteVerifySync` | Fails if libraries don't match your config. Runs before every frontend build |
