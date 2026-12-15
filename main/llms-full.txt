@@ -1890,7 +1890,7 @@ The dev loop, the dev panel and the tools around them.
 | [Railway](https://nijasc.github.io/ktor-svelte/main/guide/deployment#railway) | `svelteDeploy` writes Railway's config from what the project knows | Gradle |
 | [A plain server](https://nijasc.github.io/ktor-svelte/main/guide/deployment#a-plain-server) | A systemd unit for the JAR | Docs |
 | [Behind a reverse proxy](https://nijasc.github.io/ktor-svelte/main/guide/deployment#behind-a-reverse-proxy) | nginx, Caddy or a load balancer in front to terminate TLS | Docs |
-| [Caching and precompressed files](https://nijasc.github.io/ktor-svelte/main/reference/how-it-works) | Immutable caching, ETags, zstd, Brotli and gzip, real 404s for stale chunks | Ktor plugin, Gradle |
+| [Caching and precompressed files](https://nijasc.github.io/ktor-svelte/main/reference/how-it-works) | Immutable caching, ETags, zstd, Brotli and gzip, preload headers for Early Hints, real 404s for stale chunks | Ktor plugin, Gradle |
 | [Built-in endpoints](https://nijasc.github.io/ktor-svelte/main/features/endpoints) | Sitemap, `robots.txt`, a default favicon, status, health and Swagger UI | Ktor plugin |
 | [Health endpoint](https://nijasc.github.io/ktor-svelte/main/features/endpoints#health-endpoint) | `/_ktor-svelte/health` for load balancers, with your own checks | Ktor plugin |
 | [Monitoring](https://nijasc.github.io/ktor-svelte/main/guide/monitoring) | What to watch in production, in one place | Ktor plugin |
@@ -12330,6 +12330,7 @@ Leave nginx's `gzip` off for this server, which is its default, so responses are
 - Add `io.ktor:ktor-server-compression-zstd` to serve API responses with zstd to browsers that accept it. It adds a native library of about 7 MB. See [Transport and compression](https://nijasc.github.io/ktor-svelte/main/features/transport).
 - Set `adapter({ precompress: true })` in `frontend/vite.config.ts`, or keep `svelte { precompress = true }`, so files are compressed once at build time instead of on every request.
 - Hashed files under `_app/immutable/` are cached for a year, so returning visitors only download what changed after a deploy.
+- Turn on Early Hints in your CDN, such as Cloudflare's Speed settings. Pages already carry the [`Link` header](https://nijasc.github.io/ktor-svelte/main/reference/how-it-works#preload-headers) it needs.
 
 ## Request log
 
@@ -14784,6 +14785,7 @@ install(Svelte) {
     mailer = null
     inlinePublicConfig = true
     buildHeader = true
+    preloadHeaders = true
     requestIds = true
     accessLog = false
     publicBuildInfo = false
@@ -14968,6 +14970,7 @@ See [API request guards](https://nijasc.github.io/ktor-svelte/main/security#api-
 | `transport { }` | nothing installed | JSON, XML and compression: `json { }`, `xml()`, `negotiation { }`, `compression { }`. See [Transport](https://nijasc.github.io/ktor-svelte/main/features/transport) |
 | `mailer` | `null` | The `Mailer` that sends `application.mailer` emails outside development. See [Emails](https://nijasc.github.io/ktor-svelte/main/guide/dev-workflow#emails) |
 | `buildHeader` | `true` | Sends the frontend build fingerprint on API responses as `X-Ktor-Svelte-Build`, so the client can notice a deploy |
+| `preloadHeaders` | `true` | Lists each page's stylesheets, preloaded fonts and JavaScript modules in a `Link` header, so a CDN can send 103 Early Hints. See [Preload headers](https://nijasc.github.io/ktor-svelte/main/reference/how-it-works#preload-headers) |
 | `requestIds` | `true` | Gives every request an `X-Request-Id`, keeps one sent by the client and logs it with unhandled errors |
 
 ## Built-in endpoints
@@ -15512,6 +15515,23 @@ Step 4 exists because prerendered pages load assets with relative paths, so serv
 
 Step 5 lets SvelteKit recover from stale chunks after a deploy by doing a full page reload.
 
+## Preload headers
+
+Every page from the build is served with a `Link` header that lists what its `<head>` loads: stylesheets, `<link rel="preload">` fonts and the JavaScript modules SvelteKit preloads.
+
+```text
+Link: </_app/immutable/assets/0.CM0Ree2I.css>; rel=preload; as=style, </_app/immutable/entry/start.C3l8vyNo.js>; rel=modulepreload
+```
+
+A CDN such as Cloudflare turns this header into a `103 Early Hints` response, so the browser starts downloading these files while the page itself is still on its way. Without a CDN, the browser reads the header before the HTML and starts a little earlier too.
+
+- Relative paths are resolved against the requested URL, so the header always holds absolute paths.
+- Only same-origin files are listed. Links to other hosts, icons and the manifest are left out.
+- The header stays below 2 KiB so proxies with small header buffers accept it. Stylesheets and fonts come first, then modules in the order of the page.
+- The links are read once per page and read again when the page changes.
+
+Set `preloadHeaders = false` in `install(Svelte)` to leave the header out.
+
 ## Limits
 
 - `adapter-static` only. There is no Node process in production, so `+page.server.ts`, `+server.ts` and form actions are not supported. Ktor is the backend. The [FAQ](https://nijasc.github.io/ktor-svelte/main/reference/faq) explains why and what to use instead.
@@ -15549,7 +15569,7 @@ The manifest is the contract between the two halves. It lists every servable fil
 | Guards | Origin check, body size, JSON shape limits and rate limits on API paths | `internal/security/RequestGuards.kt`, `JsonShapeLimits.kt`, `RateLimits.kt` |
 | Catch-all | Takes GET and HEAD requests that no route of yours answered, and answers 405 for other methods on known pages | `internal/SvelteHandler.kt` |
 | Resolution | Maps the path to a manifest entry, a 308 redirect, the SPA fallback or a 404 | `internal/assets/RequestResolver.kt` |
-| Response | Sets `Cache-Control`, `ETag` and CSP, picks a precompressed variant, serves byte ranges and injects `publicConfig` | `internal/assets/AssetResponder.kt`, `ByteRanges.kt`, `ConfigInjector.kt` |
+| Response | Sets `Cache-Control`, `ETag`, CSP and the preload `Link` header, picks a precompressed variant, serves byte ranges and injects `publicConfig` | `internal/assets/AssetResponder.kt`, `ByteRanges.kt`, `ConfigInjector.kt`, `PagePreloads.kt` |
 | Storage | Opens files from the classpath or from `SvelteSource.Directory` | `internal/assets/AssetStore.kt`, `Manifest.kt` |
 
 Paths are relative to `ktor-svelte-server/src/main/kotlin/io/github/nijasc/ktor/svelte/`. The root package holds only the public API, such as `Svelte.kt` and `SvelteConfig.kt`.
@@ -15946,6 +15966,7 @@ What each release was built and tested with, read from the release's tagged sour
 | ktor-svelte | Ktor | Kotlin | JVM | Gradle tested | SvelteKit |
 |---|---|---|---|---|---|
 | main (unreleased) | 3.6+ (tested 3.6.2) | 2.3+ (built with 2.4.21) | 17+ | 8.14.6, 9.9.4 | 3.x (tested 3.1.1) |
+| 1.13.0 | 3.6+ (tested 3.6.2) | 2.3+ (built with 2.4.21) | 17+ | 8.14.6, 9.9.4 | 3.x (tested 3.1.1) |
 | 1.12.0 | 3.6+ (tested 3.6.2) | 2.3+ (built with 2.4.21) | 17+ | 8.14.6, 9.9.3 | 3.x (tested 3.1.1) |
 | 1.11.0 | 3.6+ (tested 3.6.2) | 2.3+ (built with 2.4.21) | 17+ | 8.14.6, 9.9.3 | 3.x (tested 3.1.1) |
 | 1.10.4 | 3.6+ (tested 3.6.2) | 2.3+ (built with 2.4.21) | 17+ | 8.14.6, 9.9.3 | 3.x (tested 3.1.1) |
