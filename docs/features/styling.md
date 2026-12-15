@@ -93,10 +93,24 @@ svelte {
 }
 ```
 
-::: details Every DaisyTheme constant
-`Light`, `Dark`, `Cupcake`, `Bumblebee`, `Emerald`, `Corporate`, `Synthwave`, `Retro`, `Cyberpunk`, `Valentine`, `Halloween`, `Garden`, `Forest`, `Aqua`, `Lofi`, `Pastel`, `Fantasy`, `Wireframe`, `Black`, `Luxury`, `Dracula`, `Cmyk`, `Autumn`, `Business`, `Acid`, `Lemonade`, `Night`, `Coffee`, `Winter`, `Dim`, `Nord`, `Sunset`, `Caramellatte`, `Abyss`, `Silk`, `ShadcnLight` and `ShadcnDark`.
+To ship every theme, pass `DaisyTheme.entries`. Each theme adds a few hundred bytes of CSS, so a theme picker with all of them stays small:
 
-In the frontend each theme is its DaisyUI name in lowercase, such as `'cupcake'`, and the shadcn ones are `'shadcn-light'` and `'shadcn-dark'`.
+```kotlin
+import io.github.nijasc.ktor.svelte.gradle.DaisyTheme
+
+svelte {
+    libraries {
+        daisyUi {
+            themes(DaisyTheme.entries)
+        }
+    }
+}
+```
+
+::: details Every DaisyTheme constant
+`Light`, `Dark`, `Cupcake`, `Bumblebee`, `Emerald`, `Corporate`, `Synthwave`, `Retro`, `Cyberpunk`, `Valentine`, `Halloween`, `Garden`, `Forest`, `Aqua`, `Lofi`, `Pastel`, `Fantasy`, `Wireframe`, `Black`, `Luxury`, `Dracula`, `Cmyk`, `Autumn`, `Business`, `Acid`, `Lemonade`, `Night`, `Coffee`, `Winter`, `Dim`, `Nord`, `Sunset`, `Caramellatte`, `Abyss`, `Silk`, `ShadcnLight`, `ShadcnDark`, `Alien`, `AlienDark`, `Paper`, `PaperDark`, `Sakura`, `SakuraDark`, `Tide`, `TideDark`, `Ember` and `EmberDark`.
+
+In the frontend each theme is its name in lowercase with dashes, such as `'cupcake'`, `'shadcn-light'` or `'alien-dark'`.
 :::
 
 ### Default theme and dark mode
@@ -105,7 +119,7 @@ In the frontend each theme is its DaisyUI name in lowercase, such as `'cupcake'`
 |---|---|---|
 | `themes(...)` | `Light` and `Dark`, when there is no custom theme either | The DaisyUI themes to ship |
 | `defaultTheme(...)` | The first theme | The theme for a visitor who has not chosen one |
-| `prefersDark(...)` | `Dark` or `ShadcnDark`, when one of them is in the list | The theme for a visitor whose system is set to dark mode |
+| `prefersDark(...)` | The dark partner of the default theme, such as `AlienDark` for `Alien`, otherwise `Dark` or `ShadcnDark` when one of them is in the list | The theme for a visitor whose system is set to dark mode |
 | `customTheme(name) { }` | none | A theme of your own, see [Custom themes](#custom-themes) |
 
 `defaultTheme` and `prefersDark` take a `DaisyTheme` or the name of a custom theme as text:
@@ -148,6 +162,34 @@ svelte {
 ```
 
 On the server they are `AppTheme.ShadcnLight` and `AppTheme.ShadcnDark`, and in the frontend `'shadcn-light'` and `'shadcn-dark'`. When you only pick these two, the dark one is used for visitors who prefer dark mode.
+
+### ktor-svelte themes
+
+Five more themes come in a light and a dark version each. Every color and the text on it reach a contrast of at least 4.5 to 1, so body text, buttons and badges stay readable in all of them.
+
+| Themes | Look |
+|---|---|
+| `Alien`, `AlienDark` | Liquid glass in alien green. Cards, menus, the navbar and fields are frosted glass over a soft green, teal and violet glow, with round corners and a neon primary |
+| `Paper`, `PaperDark` | Editorial. Warm paper with a fine grain, ink text, an oxblood primary, an ochre highlight and almost square corners |
+| `Sakura`, `SakuraDark` | Soft cherry blossom pink with plum and a leaf green accent, and round, gentle corners |
+| `Tide`, `TideDark` | Calm ocean. Deep sea blue, teal and a coral accent on sand white or deep navy |
+| `Ember`, `EmberDark` | A warm forge. Molten orange, iron and brass on warm white or charcoal |
+
+Pick a pair, and the dark one is used for visitors who prefer dark mode:
+
+```kotlin
+import io.github.nijasc.ktor.svelte.gradle.DaisyTheme
+
+svelte {
+    libraries {
+        daisyUi {
+            themes(DaisyTheme.Alien, DaisyTheme.AlienDark)
+        }
+    }
+}
+```
+
+The alien glass needs nothing in your markup. The theme makes `base-100`, `base-200` and `base-300` translucent and keeps the page itself opaque, so anything with `bg-base-100`, such as a card or a dropdown, turns into glass. `.card`, `.modal-box`, `.dropdown-content`, `.navbar`, `.stats`, `.collapse`, `.list`, `.timeline-box` and the form fields blur what is behind them. Your own classes still win: `bg-primary` on a card makes it solid. Visitors who turn on reduced transparency in their system, and browsers without `backdrop-filter`, get the same colors without the glass.
 
 ### Custom themes
 

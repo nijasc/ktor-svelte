@@ -867,7 +867,7 @@ class ShowcaseBrowserTest {
         assertThat(page.getByLabel("Language").locator("option")).hasText(arrayOf("English", "Deutsch"))
         assertThat(page.getByLabel("Language")).hasValue("en")
         val themes = page.getByLabel("Theme")
-        assertThat(themes.locator("option")).hasCount(5)
+        assertThat(themes.locator("option")).hasCount(7)
         themes.selectOption("nord")
         assertThat(page.locator("html")).hasAttribute("data-theme", "nord")
         page.reload()

@@ -4,6 +4,7 @@ import groovy.json.JsonOutput
 import io.github.nijasc.ktor.svelte.gradle.LocaleStrategy
 import io.github.nijasc.ktor.svelte.gradle.renderTemplate
 import io.github.nijasc.ktor.svelte.gradle.tasks.MERGE_DRIVER
+import io.github.nijasc.ktor.svelte.gradle.themeEffectsCss
 
 private const val HEADER = "// $GENERATED_MARKER\n"
 
@@ -545,6 +546,7 @@ private fun appCss(spec: LibrarySpec): String =
                 theme.colors.forEach { (name, value) -> append("    --$name: $value;\n") }
                 append("}\n")
             }
+            append(themeEffectsCss(daisy))
         }
     }
 
