@@ -1244,6 +1244,20 @@ dependencies {
 
 Put a route in a module without it, and its request and response types are missing from `types.ts`.
 
+## Generated enums in the domain
+
+The generated `AppLanguage`, `AppTheme` and `LucideIcon` are compiled apart from the rest of `app`, so a domain or adapter module can use them without seeing `app`. Depend on that part only:
+
+```kotlin
+dependencies {
+    implementation(projects.app) {
+        capabilities { requireFeature("svelte-types") }
+    }
+}
+```
+
+With layers, depend on `projects.bootstrap` instead. `Messages`, `FrontendRoutes` and the `ApplicationCall` extensions stay in `app`. See [Use the enums in other modules](https://nijasc.github.io/ktor-svelte/main/features/frontend-libraries#use-the-enums-in-other-modules).
+
 ## Add a feature
 
 1. Copy a feature, such as `features/catalog`, with its three modules to `features/billing`, and rename the packages, the classes and the `projects.features.catalog` accessors in the three build files. Without a feature to copy, create the three modules: `domain` depends on `projects.kernel`, `application` on its `domain`, and `adapters` applies `ktor-routes-conventions` and depends on its `application` and `projects.platform`.
@@ -5789,6 +5803,26 @@ svelte {
     }
 }
 ```
+
+## Use the enums in other modules
+
+In a build with several modules, the generated enums are often needed below the app module, for example a user's preferred `AppLanguage` in the domain, or a `LucideIcon` in a DTO of an adapter module. The plugin compiles the enums on their own, in a `svelteTypes` source set, and offers them as a Gradle feature of the app module. Any module can depend on just that feature:
+
+```kotlin
+dependencies {
+    implementation(projects.app) {
+        capabilities { requireFeature("svelte-types") }
+    }
+}
+```
+
+Use the path of the module that applies ktor-svelte, such as `projects.bootstrap` in the [layers layout](https://nijasc.github.io/ktor-svelte/main/guide/hexagonal-modules#layers-for-mid-sized-apps).
+
+| Shared with other modules | Stays in the app module |
+|---|---|
+| `AppLanguage`, `AppTheme` and `LucideIcon` | `Messages`, `Formats`, `FrontendRoutes`, `Emails`, the `ApplicationCall` extensions and every resource |
+
+The shared enums have no dependencies, not even on Ktor, so the module that uses them gets nothing else of the app on its classpath. The app module still depends on the module, and Gradle builds the enums first, so there is no cycle. The app module uses the same enums itself, so a `LucideIcon` from the domain is the one the routes and the generated TypeScript know.
 
 ## Tailwind
 
@@ -15325,7 +15359,7 @@ These run as part of `jar` and `processResources`, so you rarely call them yours
 | `svelteInstallAdmin`, `svelteBuildAdmin`, `svelteBundleAdmin` | The same for each [other frontend](https://nijasc.github.io/ktor-svelte/main/guide/multiple-frontends), named after it. `svelteDevAdmin` starts its Vite |
 | `svelteSync` | Installs configured libraries and writes their generated files. Short name `sync` |
 | `svelteVerifySync` | Fails if libraries don't match your config. Runs before every frontend build |
-| `svelteGenerateSources` | Generates Kotlin for your libraries. Runs before compiling |
+| `svelteGenerateSources` | Generates Kotlin for your libraries. Runs before compiling. The enums go to the `svelteTypes` source set, which [other modules can use](https://nijasc.github.io/ktor-svelte/main/features/frontend-libraries#use-the-enums-in-other-modules) |
 | `svelteEmails` | Renders the components in `src/emails` to email templates and generates `Emails.kt`. Runs before compiling. See [Emails](https://nijasc.github.io/ktor-svelte/main/features/emails) |
 | `svelteBuildInfo` | Writes the version, the git commit and its time into the build, for [`buildInfo`](https://nijasc.github.io/ktor-svelte/main/guide/monitoring#build-info). Runs before resources are processed |
 
