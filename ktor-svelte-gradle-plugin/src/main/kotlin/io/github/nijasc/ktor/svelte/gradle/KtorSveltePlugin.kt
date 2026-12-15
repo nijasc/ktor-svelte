@@ -224,6 +224,7 @@ public abstract class KtorSveltePlugin : Plugin<Project> {
             settings.put("addRuntimeDependency", extension.addRuntimeDependency.map { it.toString() })
             settings.put("includeSourceMaps", extension.includeSourceMaps.map { it.toString() })
             settings.put("precompress", extension.precompress.map { it.toString() })
+            settings.put("subresourceIntegrity", extension.subresourceIntegrity.map { it.toString() })
             settings.put("verifyLeaks", extension.verifyLeaks.map { it.toString() })
             settings.put("shortTaskNames", extension.shortTaskNames.map { it.toString() })
             settings.put("timingSummary", extension.timingSummary.map { it.toString() })
@@ -1105,6 +1106,7 @@ public abstract class KtorSveltePlugin : Plugin<Project> {
         extension.addRuntimeDependency.convention(true)
         extension.includeSourceMaps.convention(false)
         extension.precompress.convention(true)
+        extension.subresourceIntegrity.convention(false)
         extension.verifyLeaks.convention(true)
         extension.shortTaskNames.convention(true)
         extension.utils.flyway.enabled
@@ -1229,6 +1231,7 @@ public abstract class KtorSveltePlugin : Plugin<Project> {
             task.outputDirName.set(extension.outputDir)
             task.includeSourceMaps.set(extension.includeSourceMaps)
             task.precompress.set(extension.precompress)
+            task.subresourceIntegrity.set(extension.subresourceIntegrity)
             task.bundleDirectory.set(project.layout.buildDirectory.dir("generated/ktor-svelte/resources"))
             task.onlyIf(BUILD_RUNS) { !skipBuild }
         }
@@ -1336,6 +1339,7 @@ public abstract class KtorSveltePlugin : Plugin<Project> {
                     task.outputDirName.set(frontend.outputDir)
                     task.includeSourceMaps.set(extension.includeSourceMaps)
                     task.precompress.set(extension.precompress)
+                    task.subresourceIntegrity.set(extension.subresourceIntegrity)
                     task.resourceRoot.set(frontend.basePath.map { frontendResourceRoot(it.trim('/').replace('/', '-')) })
                     task.basePath.set(frontend.basePath)
                     task.bundleDirectory.set(project.layout.buildDirectory.dir("generated/ktor-svelte/frontends/${frontend.name}"))

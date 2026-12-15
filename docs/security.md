@@ -29,6 +29,7 @@ install(Svelte) {
 | --- | --- | --- | --- |
 | `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy` | On | `securityHeaders { }` | [Security headers](#security-headers) |
 | Content Security Policy for HTML pages | On, with hashes of the inline scripts | `securityHeaders { }` | [Content Security Policy](#content-security-policy) |
+| Subresource Integrity for the files a page loads | Off | `svelte { subresourceIntegrity = true }` in Gradle | [Subresource Integrity](#subresource-integrity) |
 | Cross-site writes to the API | Refused with 403 | `originCheck`, `allowedOrigins(...)` | [API request guards](#api-request-guards) |
 | Size of API request bodies | 1 MiB | `maxApiBodySize` | [Body size limit](#body-size-limit) |
 | Nesting of JSON bodies | 64 levels | `maxJsonDepth`, `maxJsonStringLength` | [JSON shape](#json-shape) |
@@ -113,6 +114,30 @@ securityHeaders { enabled = false }
 ```
 
 The first turns off only the automatic CSP. The second turns off all security headers.
+
+## Subresource Integrity
+
+Turn it on in `build.gradle.kts`:
+
+```kotlin no-check
+svelte {
+    subresourceIntegrity = true
+}
+```
+
+`svelteBundle` then adds a SHA-384 `integrity` attribute to every `<link rel="stylesheet">`, `<link rel="preload">`, `<link rel="modulepreload">` and `<script src>` in your pages that points at a file of the build:
+
+```html
+<link href="./_app/immutable/entry/start.CEWtST0c.js" rel="modulepreload" integrity="sha384-nsLIJbXx...">
+```
+
+The browser checks each file against its hash and refuses to run one that does not match, for example a script that a CDN, a proxy or a cache changed after the build.
+
+- The entry scripts and every module a page preloads are checked. SvelteKit imports them through these preloads, so the hash covers them too. Chunks that are only loaded later, on client-side navigation, are not listed in the page and are not checked.
+- Links to other hosts, files that are not in the build and elements that already have `integrity` are left as they are.
+- A page that gets hashes loses the `.br` and `.gz` files the adapter made for it, because they no longer match. With `precompress = true`, the default, the page is gzipped again, so only HTML pages lose Brotli.
+- It works for [other frontends](./guide/multiple-frontends.md) too, and for `SvelteSource.Classpath`. `SvelteSource.Directory` serves the build as it is, without hashes.
+- Anything that rewrites your JavaScript or CSS on the way, such as minification or script injection by a CDN, breaks the page. Turn those features off first.
 
 ## API request guards
 

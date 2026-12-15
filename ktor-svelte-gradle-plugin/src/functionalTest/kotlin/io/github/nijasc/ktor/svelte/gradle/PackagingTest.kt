@@ -4,9 +4,13 @@ import org.gradle.testkit.runner.TaskOutcome
 import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.io.TempDir
 import java.io.File
+import java.security.MessageDigest
+import java.util.Base64
 import java.util.zip.ZipFile
 import kotlin.test.Test
+import kotlin.test.assertContains
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -108,6 +112,26 @@ class PackagingTest {
             val entry = assertNotNull(jar.getEntry("ktor-svelte/build-info.properties"), "build info missing from ${jarFile.name}")
             jar.getInputStream(entry).reader().readText()
         }
+
+    @Test
+    fun `subresourceIntegrity checks the files a page loads`() {
+        val project = projectWith("", extra = "svelte { subresourceIntegrity = true }")
+        project.frontend.resolve("page.html").writeText(
+            "<head><link href=\"./_app/immutable/app.js\" rel=\"modulepreload\"><link rel=\"icon\" href=\"./favicon.png\"></head>",
+        )
+        project.frontend.resolve("page.html.gz").writeText("stale")
+        project.run("svelteBundle")
+
+        val public = dir.resolve("build/generated/ktor-svelte/resources/ktor-svelte/public")
+        val app = public.resolve("_app/immutable/app.js").readBytes()
+        val expected = "sha384-" + Base64.getEncoder().encodeToString(MessageDigest.getInstance("SHA-384").digest(app))
+        val page = public.resolve("index.html").readText()
+        assertContains(page, "<link href=\"./_app/immutable/app.js\" rel=\"modulepreload\" integrity=\"$expected\">")
+        assertContains(page, "<link rel=\"icon\" href=\"./favicon.png\">")
+        assertFalse(public.resolve("index.html.gz").isFile)
+        val manifest = dir.resolve("build/generated/ktor-svelte/resources/ktor-svelte/manifest.json").readText()
+        assertContains(manifest, "\"index.html\":{\"size\":${public.resolve("index.html").length()},")
+    }
 
     @Test
     fun `the jar says which version it is, without a repository too`() {
