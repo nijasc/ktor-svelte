@@ -33,7 +33,7 @@ svelte {
             forms()
         }
         daisyUi {
-            themes(DaisyTheme.ShadcnLight, DaisyTheme.ShadcnDark, DaisyTheme.Nord, DaisyTheme.Dracula)
+            themes(DaisyTheme.ShadcnLight, DaisyTheme.ShadcnDark, DaisyTheme.Alien, DaisyTheme.AlienDark, DaisyTheme.Nord, DaisyTheme.Dracula)
             customTheme("ktor") {
                 primary = "#7f52ff"
                 secondary = "#ff3e00"

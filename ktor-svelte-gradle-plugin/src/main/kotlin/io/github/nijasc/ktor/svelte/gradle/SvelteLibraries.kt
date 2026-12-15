@@ -49,6 +49,16 @@ public enum class DaisyTheme(
     Silk("silk"),
     ShadcnLight("shadcn-light"),
     ShadcnDark("shadcn-dark"),
+    Alien("alien"),
+    AlienDark("alien-dark"),
+    Paper("paper"),
+    PaperDark("paper-dark"),
+    Sakura("sakura"),
+    SakuraDark("sakura-dark"),
+    Tide("tide"),
+    TideDark("tide-dark"),
+    Ember("ember"),
+    EmberDark("ember-dark"),
 }
 
 public enum class LocaleStrategy {
@@ -132,6 +142,10 @@ public abstract class DaisySettings {
     public abstract val customThemes: ListProperty<DaisyCustomTheme>
 
     public fun themes(vararg themes: DaisyTheme) {
+        themeNames.addAll(themes.map { it.cssName })
+    }
+
+    public fun themes(themes: Iterable<DaisyTheme>) {
         themeNames.addAll(themes.map { it.cssName })
     }
 

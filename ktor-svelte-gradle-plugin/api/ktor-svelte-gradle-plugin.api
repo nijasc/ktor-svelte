@@ -52,12 +52,15 @@ public abstract class io/github/nijasc/ktor/svelte/gradle/DaisySettings {
 	public final fun prefersDark (Lio/github/nijasc/ktor/svelte/gradle/DaisyTheme;)V
 	public final fun prefersDark (Ljava/lang/String;)V
 	public final fun propertyMissing (Ljava/lang/String;Ljava/lang/Object;)Ljava/lang/Void;
+	public final fun themes (Ljava/lang/Iterable;)V
 	public final fun themes ([Lio/github/nijasc/ktor/svelte/gradle/DaisyTheme;)V
 }
 
 public final class io/github/nijasc/ktor/svelte/gradle/DaisyTheme : java/lang/Enum {
 	public static final field Abyss Lio/github/nijasc/ktor/svelte/gradle/DaisyTheme;
 	public static final field Acid Lio/github/nijasc/ktor/svelte/gradle/DaisyTheme;
+	public static final field Alien Lio/github/nijasc/ktor/svelte/gradle/DaisyTheme;
+	public static final field AlienDark Lio/github/nijasc/ktor/svelte/gradle/DaisyTheme;
 	public static final field Aqua Lio/github/nijasc/ktor/svelte/gradle/DaisyTheme;
 	public static final field Autumn Lio/github/nijasc/ktor/svelte/gradle/DaisyTheme;
 	public static final field Black Lio/github/nijasc/ktor/svelte/gradle/DaisyTheme;
@@ -72,6 +75,8 @@ public final class io/github/nijasc/ktor/svelte/gradle/DaisyTheme : java/lang/En
 	public static final field Dark Lio/github/nijasc/ktor/svelte/gradle/DaisyTheme;
 	public static final field Dim Lio/github/nijasc/ktor/svelte/gradle/DaisyTheme;
 	public static final field Dracula Lio/github/nijasc/ktor/svelte/gradle/DaisyTheme;
+	public static final field Ember Lio/github/nijasc/ktor/svelte/gradle/DaisyTheme;
+	public static final field EmberDark Lio/github/nijasc/ktor/svelte/gradle/DaisyTheme;
 	public static final field Emerald Lio/github/nijasc/ktor/svelte/gradle/DaisyTheme;
 	public static final field Fantasy Lio/github/nijasc/ktor/svelte/gradle/DaisyTheme;
 	public static final field Forest Lio/github/nijasc/ktor/svelte/gradle/DaisyTheme;
@@ -83,13 +88,19 @@ public final class io/github/nijasc/ktor/svelte/gradle/DaisyTheme : java/lang/En
 	public static final field Luxury Lio/github/nijasc/ktor/svelte/gradle/DaisyTheme;
 	public static final field Night Lio/github/nijasc/ktor/svelte/gradle/DaisyTheme;
 	public static final field Nord Lio/github/nijasc/ktor/svelte/gradle/DaisyTheme;
+	public static final field Paper Lio/github/nijasc/ktor/svelte/gradle/DaisyTheme;
+	public static final field PaperDark Lio/github/nijasc/ktor/svelte/gradle/DaisyTheme;
 	public static final field Pastel Lio/github/nijasc/ktor/svelte/gradle/DaisyTheme;
 	public static final field Retro Lio/github/nijasc/ktor/svelte/gradle/DaisyTheme;
+	public static final field Sakura Lio/github/nijasc/ktor/svelte/gradle/DaisyTheme;
+	public static final field SakuraDark Lio/github/nijasc/ktor/svelte/gradle/DaisyTheme;
 	public static final field ShadcnDark Lio/github/nijasc/ktor/svelte/gradle/DaisyTheme;
 	public static final field ShadcnLight Lio/github/nijasc/ktor/svelte/gradle/DaisyTheme;
 	public static final field Silk Lio/github/nijasc/ktor/svelte/gradle/DaisyTheme;
 	public static final field Sunset Lio/github/nijasc/ktor/svelte/gradle/DaisyTheme;
 	public static final field Synthwave Lio/github/nijasc/ktor/svelte/gradle/DaisyTheme;
+	public static final field Tide Lio/github/nijasc/ktor/svelte/gradle/DaisyTheme;
+	public static final field TideDark Lio/github/nijasc/ktor/svelte/gradle/DaisyTheme;
 	public static final field Valentine Lio/github/nijasc/ktor/svelte/gradle/DaisyTheme;
 	public static final field Winter Lio/github/nijasc/ktor/svelte/gradle/DaisyTheme;
 	public static final field Wireframe Lio/github/nijasc/ktor/svelte/gradle/DaisyTheme;

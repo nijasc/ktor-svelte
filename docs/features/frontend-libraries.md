@@ -200,6 +200,10 @@ The build stops when `daisyUi` has no theme, when `defaultTheme` or `prefersDark
 
 `DaisyTheme.ShadcnLight` and `DaisyTheme.ShadcnDark` bring the look of shadcn/ui to every DaisyUI component. See [Styling: shadcn themes](./styling.md#shadcn-themes).
 
+### ktor-svelte themes
+
+`Alien`, `Paper`, `Sakura`, `Tide` and `Ember` come with a dark partner each, and `themes(DaisyTheme.entries)` ships every theme at once. See [Styling: ktor-svelte themes](./styling.md#ktor-svelte-themes).
+
 ## Fonts
 
 `fonts("Inter")` serves a font from your own app instead of a font CDN. With Tailwind or DaisyUI and no `fonts(...)`, it serves Space Grotesk, and `systemFonts()` turns that off. See [Styling: Fonts](./styling.md#fonts).

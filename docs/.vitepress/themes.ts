@@ -11,10 +11,10 @@ export interface SiteTheme {
 
 const enumSource = (root: URL) =>
     readFileSync(new URL('ktor-svelte-gradle-plugin/src/main/kotlin/io/github/nijasc/ktor/svelte/gradle/SvelteLibraries.kt', root), 'utf8');
-const shadcnSource = (root: URL) =>
-    readFileSync(new URL('ktor-svelte-gradle-plugin/src/main/kotlin/io/github/nijasc/ktor/svelte/gradle/ShadcnThemes.kt', root), 'utf8');
+const builtInSource = (root: URL) =>
+    readFileSync(new URL('ktor-svelte-gradle-plugin/src/main/kotlin/io/github/nijasc/ktor/svelte/gradle/BuiltInThemes.kt', root), 'utf8');
 
-function shadcnThemes(source: string): Record<string, { scheme: 'light' | 'dark'; colors: Record<string, string> }> {
+function builtInThemes(source: string): Record<string, { scheme: 'light' | 'dark'; colors: Record<string, string> }> {
     const themes: Record<string, { scheme: 'light' | 'dark'; colors: Record<string, string> }> = {};
     const blocks = source.split('DaisyCustomTheme(').slice(1);
     for (const block of blocks) {
@@ -29,10 +29,10 @@ function shadcnThemes(source: string): Record<string, { scheme: 'light' | 'dark'
 
 export function siteThemes(root: URL): SiteTheme[] {
     const entries = [...enumSource(root).matchAll(/^\s{4}(\w+)\("([\w-]+)"\),?$/gm)].map((match) => ({ constant: match[1], css: match[2] }));
-    const shadcn = shadcnThemes(shadcnSource(root));
+    const builtIn = builtInThemes(builtInSource(root));
     const daisy = daisyThemes as Record<string, Record<string, string>>;
     const themes = entries.flatMap(({ constant, css }): SiteTheme[] => {
-        const own = shadcn[constant];
+        const own = builtIn[constant];
         if (own) return [{ name: css, label: constant, group: 'ktor-svelte', scheme: own.scheme, colors: own.colors }];
         const theme = daisy[css];
         if (!theme) return [];

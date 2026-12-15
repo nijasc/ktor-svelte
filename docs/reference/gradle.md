@@ -108,7 +108,7 @@ svelte {
 | Call | Settings inside | Default inside |
 |---|---|---|
 | `tailwind { }` | `typography()`, `forms()` | both off |
-| `daisyUi { }` | `themes(...)`, `defaultTheme(...)`, `prefersDark(...)`, `customTheme(name, colorScheme) { }`. Turns Tailwind on too | `colorScheme = "light"` for a custom theme |
+| `daisyUi { }` | `themes(...)` with constants or a list such as `DaisyTheme.entries`, `defaultTheme(...)`, `prefersDark(...)`, `customTheme(name, colorScheme) { }`. Turns Tailwind on too | `colorScheme = "light"` for a custom theme |
 | `lucide { }` | `allIcons()` | off: only the icons you use |
 | `i18n { }` | `locales(...)`, `defaultLocale`, `strategy`, `messagesDir` | `defaultLocale` is the first locale, `strategy = LocaleStrategy.Cookie`, `messagesDir` is `frontend/messages` |
 | `routes { }` | `dir` | `frontend/src/routes` |
