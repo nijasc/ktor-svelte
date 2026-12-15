@@ -256,6 +256,7 @@ Leave nginx's `gzip` off for this server, which is its default, so responses are
 - Add `io.ktor:ktor-server-compression-zstd` to serve API responses with zstd to browsers that accept it. It adds a native library of about 7 MB. See [Transport and compression](../features/transport.md).
 - Set `adapter({ precompress: true })` in `frontend/vite.config.ts`, or keep `svelte { precompress = true }`, so files are compressed once at build time instead of on every request.
 - Hashed files under `_app/immutable/` are cached for a year, so returning visitors only download what changed after a deploy.
+- Turn on Early Hints in your CDN, such as Cloudflare's Speed settings. Pages already carry the [`Link` header](../reference/how-it-works.md#preload-headers) it needs.
 
 ## Request log
 

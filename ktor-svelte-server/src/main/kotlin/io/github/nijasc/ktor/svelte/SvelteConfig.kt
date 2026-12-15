@@ -75,6 +75,7 @@ public class SvelteConfig internal constructor() {
     public var mailer: Mailer? = null
     public var inlinePublicConfig: Boolean = true
     public var buildHeader: Boolean = true
+    public var preloadHeaders: Boolean = true
     public var requestIds: Boolean = true
     public var accessLog: Boolean = false
     public var publicBuildInfo: Boolean = false

@@ -28,6 +28,23 @@ Step 4 exists because prerendered pages load assets with relative paths, so serv
 
 Step 5 lets SvelteKit recover from stale chunks after a deploy by doing a full page reload.
 
+## Preload headers
+
+Every page from the build is served with a `Link` header that lists what its `<head>` loads: stylesheets, `<link rel="preload">` fonts and the JavaScript modules SvelteKit preloads.
+
+```text
+Link: </_app/immutable/assets/0.CM0Ree2I.css>; rel=preload; as=style, </_app/immutable/entry/start.C3l8vyNo.js>; rel=modulepreload
+```
+
+A CDN such as Cloudflare turns this header into a `103 Early Hints` response, so the browser starts downloading these files while the page itself is still on its way. Without a CDN, the browser reads the header before the HTML and starts a little earlier too.
+
+- Relative paths are resolved against the requested URL, so the header always holds absolute paths.
+- Only same-origin files are listed. Links to other hosts, icons and the manifest are left out.
+- The header stays below 2 KiB so proxies with small header buffers accept it. Stylesheets and fonts come first, then modules in the order of the page.
+- The links are read once per page and read again when the page changes.
+
+Set `preloadHeaders = false` in `install(Svelte)` to leave the header out.
+
 ## Limits
 
 - `adapter-static` only. There is no Node process in production, so `+page.server.ts`, `+server.ts` and form actions are not supported. Ktor is the backend. The [FAQ](faq.md) explains why and what to use instead.

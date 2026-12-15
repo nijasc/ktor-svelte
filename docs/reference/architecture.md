@@ -28,7 +28,7 @@ The manifest is the contract between the two halves. It lists every servable fil
 | Guards | Origin check, body size, JSON shape limits and rate limits on API paths | `internal/security/RequestGuards.kt`, `JsonShapeLimits.kt`, `RateLimits.kt` |
 | Catch-all | Takes GET and HEAD requests that no route of yours answered, and answers 405 for other methods on known pages | `internal/SvelteHandler.kt` |
 | Resolution | Maps the path to a manifest entry, a 308 redirect, the SPA fallback or a 404 | `internal/assets/RequestResolver.kt` |
-| Response | Sets `Cache-Control`, `ETag` and CSP, picks a precompressed variant, serves byte ranges and injects `publicConfig` | `internal/assets/AssetResponder.kt`, `ByteRanges.kt`, `ConfigInjector.kt` |
+| Response | Sets `Cache-Control`, `ETag`, CSP and the preload `Link` header, picks a precompressed variant, serves byte ranges and injects `publicConfig` | `internal/assets/AssetResponder.kt`, `ByteRanges.kt`, `ConfigInjector.kt`, `PagePreloads.kt` |
 | Storage | Opens files from the classpath or from `SvelteSource.Directory` | `internal/assets/AssetStore.kt`, `Manifest.kt` |
 
 Paths are relative to `ktor-svelte-server/src/main/kotlin/io/github/nijasc/ktor/svelte/`. The root package holds only the public API, such as `Svelte.kt` and `SvelteConfig.kt`.

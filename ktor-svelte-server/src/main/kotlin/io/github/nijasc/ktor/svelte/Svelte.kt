@@ -25,6 +25,7 @@ import io.github.nijasc.ktor.svelte.internal.assets.ConfigInjector
 import io.github.nijasc.ktor.svelte.internal.assets.DefaultFavicon
 import io.github.nijasc.ktor.svelte.internal.assets.DirectoryAssetStore
 import io.github.nijasc.ktor.svelte.internal.assets.PageDataInliner
+import io.github.nijasc.ktor.svelte.internal.assets.PagePreloads
 import io.github.nijasc.ktor.svelte.internal.assets.PublicConfigSource
 import io.github.nijasc.ktor.svelte.internal.assets.RequestResolver
 import io.github.nijasc.ktor.svelte.internal.assets.SiteFiles
@@ -198,7 +199,15 @@ public val Svelte: ApplicationPlugin<SvelteConfig> =
         val pageLoads = pluginConfig.pageLoadsConfig
         require(pageLoads.inlineTimeout.isPositive()) { "pageLoads: inlineTimeout must be positive, but is ${pageLoads.inlineTimeout}." }
         val pageData = pageLoads.takeIf { it.inline }?.let { PageDataInliner({ application.pageLoadSpecs() }, it.inlineTimeout) }
-        val responder = AssetResponder(store, pluginConfig.cacheConfig, contentSecurityPolicy, configInjector, pageData)
+        val responder =
+            AssetResponder(
+                store,
+                pluginConfig.cacheConfig,
+                contentSecurityPolicy,
+                configInjector,
+                pageData,
+                PagePreloads(store).takeIf { pluginConfig.preloadHeaders },
+            )
         val internalAccess = InternalAccess(pluginConfig.internalAccessConfig)
         val docsOutsideDevelopment = pluginConfig.apiDocs && !application.developmentMode && internalAccess.isConfigured
         val docsPath = pluginConfig.apiDocsPath.takeIf { pluginConfig.apiDocs && (application.developmentMode || docsOutsideDevelopment) }
@@ -252,7 +261,13 @@ public val Svelte: ApplicationPlugin<SvelteConfig> =
                 SvelteHandler(
                     frontend.store,
                     RequestResolver(emptyList(), frontend.config.spaFallback, frontend.config.notFoundPage, frontend.config.paramRouteList),
-                    AssetResponder(frontend.store, pluginConfig.cacheConfig, frontendPolicy, frontendInjector),
+                    AssetResponder(
+                        frontend.store,
+                        pluginConfig.cacheConfig,
+                        frontendPolicy,
+                        frontendInjector,
+                        preloads = PagePreloads(frontend.store).takeIf { pluginConfig.preloadHeaders },
+                    ),
                     frontend.devProxy,
                     frontend.devUrl ?: devUrl,
                     allowRemote,
