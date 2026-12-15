@@ -1,4 +1,4 @@
-# ktor-svelte 1.14.0
+# ktor-svelte 1.15.0
 
 > Ship a Ktor API and a SvelteKit frontend as one app: one JAR, one port, and a TypeScript client that matches your routes.
 
@@ -718,7 +718,7 @@ In `build.gradle.kts`:
 <!-- x-release-please-start-version -->
 ```kotlin
 plugins {
-    id("io.github.nijasc.ktor-svelte") version "1.14.0"
+    id("io.github.nijasc.ktor-svelte") version "1.15.0"
 }
 ```
 <!-- x-release-please-end -->
@@ -806,7 +806,7 @@ The Gradle plugin adds the runtime for you. If you only want the library, withou
 
 <!-- x-release-please-start-version -->
 ```kotlin
-implementation("io.github.nijasc:ktor-svelte-server:1.14.0")
+implementation("io.github.nijasc:ktor-svelte-server:1.15.0")
 ```
 <!-- x-release-please-end -->
 
@@ -821,7 +821,7 @@ To keep Kotlin, Ktor and ktor-svelte on versions that are tested together, impor
 dependencyResolutionManagement {
     versionCatalogs {
         create("ktorSvelte") {
-            from("io.github.nijasc:ktor-svelte-catalog:1.14.0")
+            from("io.github.nijasc:ktor-svelte-catalog:1.15.0")
         }
     }
 }
@@ -5862,6 +5862,10 @@ The build stops when `daisyUi` has no theme, when `defaultTheme` or `prefersDark
 
 `DaisyTheme.ShadcnLight` and `DaisyTheme.ShadcnDark` bring the look of shadcn/ui to every DaisyUI component. See [Styling: shadcn themes](https://nijasc.github.io/ktor-svelte/features/styling#shadcn-themes).
 
+### ktor-svelte themes
+
+`Alien`, `Paper`, `Sakura`, `Tide` and `Ember` come with a dark partner each, and `themes(DaisyTheme.entries)` ships every theme at once. See [Styling: ktor-svelte themes](https://nijasc.github.io/ktor-svelte/features/styling#ktor-svelte-themes).
+
 ## Fonts
 
 `fonts("Inter")` serves a font from your own app instead of a font CDN. With Tailwind or DaisyUI and no `fonts(...)`, it serves Space Grotesk, and `systemFonts()` turns that off. See [Styling: Fonts](https://nijasc.github.io/ktor-svelte/features/styling#fonts).
@@ -6073,10 +6077,24 @@ svelte {
 }
 ```
 
-**Every DaisyTheme constant**
-`Light`, `Dark`, `Cupcake`, `Bumblebee`, `Emerald`, `Corporate`, `Synthwave`, `Retro`, `Cyberpunk`, `Valentine`, `Halloween`, `Garden`, `Forest`, `Aqua`, `Lofi`, `Pastel`, `Fantasy`, `Wireframe`, `Black`, `Luxury`, `Dracula`, `Cmyk`, `Autumn`, `Business`, `Acid`, `Lemonade`, `Night`, `Coffee`, `Winter`, `Dim`, `Nord`, `Sunset`, `Caramellatte`, `Abyss`, `Silk`, `ShadcnLight` and `ShadcnDark`.
+To ship every theme, pass `DaisyTheme.entries`. Each theme adds a few hundred bytes of CSS, so a theme picker with all of them stays small:
 
-In the frontend each theme is its DaisyUI name in lowercase, such as `'cupcake'`, and the shadcn ones are `'shadcn-light'` and `'shadcn-dark'`.
+```kotlin
+import io.github.nijasc.ktor.svelte.gradle.DaisyTheme
+
+svelte {
+    libraries {
+        daisyUi {
+            themes(DaisyTheme.entries)
+        }
+    }
+}
+```
+
+**Every DaisyTheme constant**
+`Light`, `Dark`, `Cupcake`, `Bumblebee`, `Emerald`, `Corporate`, `Synthwave`, `Retro`, `Cyberpunk`, `Valentine`, `Halloween`, `Garden`, `Forest`, `Aqua`, `Lofi`, `Pastel`, `Fantasy`, `Wireframe`, `Black`, `Luxury`, `Dracula`, `Cmyk`, `Autumn`, `Business`, `Acid`, `Lemonade`, `Night`, `Coffee`, `Winter`, `Dim`, `Nord`, `Sunset`, `Caramellatte`, `Abyss`, `Silk`, `ShadcnLight`, `ShadcnDark`, `Alien`, `AlienDark`, `Paper`, `PaperDark`, `Sakura`, `SakuraDark`, `Tide`, `TideDark`, `Ember` and `EmberDark`.
+
+In the frontend each theme is its name in lowercase with dashes, such as `'cupcake'`, `'shadcn-light'` or `'alien-dark'`.
 
 ### Default theme and dark mode
 
@@ -6084,7 +6102,7 @@ In the frontend each theme is its DaisyUI name in lowercase, such as `'cupcake'`
 |---|---|---|
 | `themes(...)` | `Light` and `Dark`, when there is no custom theme either | The DaisyUI themes to ship |
 | `defaultTheme(...)` | The first theme | The theme for a visitor who has not chosen one |
-| `prefersDark(...)` | `Dark` or `ShadcnDark`, when one of them is in the list | The theme for a visitor whose system is set to dark mode |
+| `prefersDark(...)` | The dark partner of the default theme, such as `AlienDark` for `Alien`, otherwise `Dark` or `ShadcnDark` when one of them is in the list | The theme for a visitor whose system is set to dark mode |
 | `customTheme(name) { }` | none | A theme of your own, see [Custom themes](#custom-themes) |
 
 `defaultTheme` and `prefersDark` take a `DaisyTheme` or the name of a custom theme as text:
@@ -6127,6 +6145,34 @@ svelte {
 ```
 
 On the server they are `AppTheme.ShadcnLight` and `AppTheme.ShadcnDark`, and in the frontend `'shadcn-light'` and `'shadcn-dark'`. When you only pick these two, the dark one is used for visitors who prefer dark mode.
+
+### ktor-svelte themes
+
+Five more themes come in a light and a dark version each. Every color and the text on it reach a contrast of at least 4.5 to 1, so body text, buttons and badges stay readable in all of them.
+
+| Themes | Look |
+|---|---|
+| `Alien`, `AlienDark` | Liquid glass in alien green. Cards, menus, the navbar and fields are frosted glass over a soft green, teal and violet glow, with round corners and a neon primary |
+| `Paper`, `PaperDark` | Editorial. Warm paper with a fine grain, ink text, an oxblood primary, an ochre highlight and almost square corners |
+| `Sakura`, `SakuraDark` | Soft cherry blossom pink with plum and a leaf green accent, and round, gentle corners |
+| `Tide`, `TideDark` | Calm ocean. Deep sea blue, teal and a coral accent on sand white or deep navy |
+| `Ember`, `EmberDark` | A warm forge. Molten orange, iron and brass on warm white or charcoal |
+
+Pick a pair, and the dark one is used for visitors who prefer dark mode:
+
+```kotlin
+import io.github.nijasc.ktor.svelte.gradle.DaisyTheme
+
+svelte {
+    libraries {
+        daisyUi {
+            themes(DaisyTheme.Alien, DaisyTheme.AlienDark)
+        }
+    }
+}
+```
+
+The alien glass needs nothing in your markup. The theme makes `base-100`, `base-200` and `base-300` translucent and keeps the page itself opaque, so anything with `bg-base-100`, such as a card or a dropdown, turns into glass. `.card`, `.modal-box`, `.dropdown-content`, `.navbar`, `.stats`, `.collapse`, `.list`, `.timeline-box` and the form fields blur what is behind them. Your own classes still win: `bg-primary` on a card makes it solid. Visitors who turn on reduced transparency in their system, and browsers without `backdrop-filter`, get the same colors without the glass.
 
 ### Custom themes
 
@@ -9737,6 +9783,7 @@ install(Svelte) {
 | --- | --- | --- | --- |
 | `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy` | On | `securityHeaders { }` | [Security headers](#security-headers) |
 | Content Security Policy for HTML pages | On, with hashes of the inline scripts | `securityHeaders { }` | [Content Security Policy](#content-security-policy) |
+| Subresource Integrity for the files a page loads | Off | `svelte { subresourceIntegrity = true }` in Gradle | [Subresource Integrity](#subresource-integrity) |
 | Cross-site writes to the API | Refused with 403 | `originCheck`, `allowedOrigins(...)` | [API request guards](#api-request-guards) |
 | Size of API request bodies | 1 MiB | `maxApiBodySize` | [Body size limit](#body-size-limit) |
 | Nesting of JSON bodies | 64 levels | `maxJsonDepth`, `maxJsonStringLength` | [JSON shape](#json-shape) |
@@ -9821,6 +9868,30 @@ securityHeaders { enabled = false }
 ```
 
 The first turns off only the automatic CSP. The second turns off all security headers.
+
+## Subresource Integrity
+
+Turn it on in `build.gradle.kts`:
+
+```kotlin
+svelte {
+    subresourceIntegrity = true
+}
+```
+
+`svelteBundle` then adds a SHA-384 `integrity` attribute to every `<link rel="stylesheet">`, `<link rel="preload">`, `<link rel="modulepreload">` and `<script src>` in your pages that points at a file of the build:
+
+```html
+<link href="./_app/immutable/entry/start.CEWtST0c.js" rel="modulepreload" integrity="sha384-nsLIJbXx...">
+```
+
+The browser checks each file against its hash and refuses to run one that does not match, for example a script that a CDN, a proxy or a cache changed after the build.
+
+- The entry scripts and every module a page preloads are checked. SvelteKit imports them through these preloads, so the hash covers them too. Chunks that are only loaded later, on client-side navigation, are not listed in the page and are not checked.
+- Links to other hosts, files that are not in the build and elements that already have `integrity` are left as they are.
+- A page that gets hashes loses the `.br` and `.gz` files the adapter made for it, because they no longer match. With `precompress = true`, the default, the page is gzipped again, so only HTML pages lose Brotli.
+- It works for [other frontends](https://nijasc.github.io/ktor-svelte/guide/multiple-frontends) too, and for `SvelteSource.Classpath`. `SvelteSource.Directory` serves the build as it is, without hashes.
+- Anything that rewrites your JavaScript or CSS on the way, such as minification or script injection by a CDN, breaks the page. Turn those features off first.
 
 ## API request guards
 
@@ -15109,6 +15180,7 @@ svelte {
     timingSummary = true
     agentsGuide = true
     precompress = true
+    subresourceIntegrity = false
     verifyLeaks = true
     dev {
         port = 5173
@@ -15140,6 +15212,7 @@ svelte {
 | `timingSummary` | `true` | Ends a build that ran the frontend with a short table of how long each step took. See [Build times](#build-times) |
 | `agentsGuide` | `true` | Writes `src/lib/ktor-svelte/AGENTS.md`, a guide for coding assistants, with the other generated files. Set `false` to leave it out, and `svelteSync` deletes the generated copy. See [Guide for coding assistants](https://nijasc.github.io/ktor-svelte/features/components#guide-for-coding-assistants) |
 | `precompress` | `true` | Gzips text files of 1 KiB or more that have no `.br` or `.gz` variant yet, such as SVG, JSON and fonts from `static/`, and keeps the result only when it saves at least 10% |
+| `subresourceIntegrity` | `false` | Adds an `integrity` hash to every stylesheet, preload and module script a page loads from the build, so the browser refuses a file that was changed after the build. See [Subresource Integrity](https://nijasc.github.io/ktor-svelte/security#subresource-integrity) |
 | `verifyLeaks` | `true` | Runs `svelteVerifyLeaks` before the build goes into the JAR. See [Secrets in the frontend build](https://nijasc.github.io/ktor-svelte/features/runtime-config#secrets-in-the-frontend-build) |
 | `libraries { }` | empty | Tailwind, DaisyUI, Lucide, i18n, typed routes and more. See [Libraries](#libraries) |
 | `utils { }` | empty | Helpers for the Kotlin side, such as `flyway { }`, which adds `generateMigrations`. See [Utils](#utils) |
@@ -15192,7 +15265,7 @@ svelte {
 | Call | Settings inside | Default inside |
 |---|---|---|
 | `tailwind { }` | `typography()`, `forms()` | both off |
-| `daisyUi { }` | `themes(...)`, `defaultTheme(...)`, `prefersDark(...)`, `customTheme(name, colorScheme) { }`. Turns Tailwind on too | `colorScheme = "light"` for a custom theme |
+| `daisyUi { }` | `themes(...)` with constants or a list such as `DaisyTheme.entries`, `defaultTheme(...)`, `prefersDark(...)`, `customTheme(name, colorScheme) { }`. Turns Tailwind on too | `colorScheme = "light"` for a custom theme |
 | `lucide { }` | `allIcons()` | off: only the icons you use |
 | `i18n { }` | `locales(...)`, `defaultLocale`, `strategy`, `messagesDir` | `defaultLocale` is the first locale, `strategy = LocaleStrategy.Cookie`, `messagesDir` is `frontend/messages` |
 | `routes { }` | `dir` | `frontend/src/routes` |
@@ -15358,7 +15431,7 @@ These run as part of `jar` and `processResources`, so you rarely call them yours
 | `svelteInstall` | Installs the frontend dependencies from the lockfile |
 | `svelteBuild` | Builds the frontend with `buildScript` |
 | `svelteVerifyLeaks` | Fails when a secret value from the environment or a `.env` file is in the frontend build. Runs after `svelteBuild` while `verifyLeaks` is on. See [Secrets in the frontend build](https://nijasc.github.io/ktor-svelte/features/runtime-config#secrets-in-the-frontend-build) |
-| `svelteBundle` | Copies the build into the JAR's resources with its manifest, and precompresses files |
+| `svelteBundle` | Copies the build into the JAR's resources with its manifest, precompresses files and, with `subresourceIntegrity`, adds integrity hashes to pages |
 | `svelteInstallAdmin`, `svelteBuildAdmin`, `svelteBundleAdmin` | The same for each [other frontend](https://nijasc.github.io/ktor-svelte/guide/multiple-frontends), named after it. `svelteDevAdmin` starts its Vite |
 | `svelteSync` | Installs configured libraries and writes their generated files. Short name `sync` |
 | `svelteVerifySync` | Fails if libraries don't match your config. Runs before every frontend build |
@@ -15965,6 +16038,7 @@ What each release was built and tested with, read from the release's tagged sour
 
 | ktor-svelte | Ktor | Kotlin | JVM | Gradle tested | SvelteKit |
 |---|---|---|---|---|---|
+| 1.15.0 | 3.6+ (tested 3.6.2) | 2.3+ (built with 2.4.21) | 17+ | 8.14.6, 9.9.4 | 3.x (tested 3.1.1) |
 | 1.14.0 | 3.6+ (tested 3.6.2) | 2.3+ (built with 2.4.21) | 17+ | 8.14.6, 9.9.4 | 3.x (tested 3.1.1) |
 | 1.13.0 | 3.6+ (tested 3.6.2) | 2.3+ (built with 2.4.21) | 17+ | 8.14.6, 9.9.4 | 3.x (tested 3.1.1) |
 | 1.12.0 | 3.6+ (tested 3.6.2) | 2.3+ (built with 2.4.21) | 17+ | 8.14.6, 9.9.3 | 3.x (tested 3.1.1) |
