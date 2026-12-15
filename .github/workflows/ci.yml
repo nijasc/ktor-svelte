@@ -96,7 +96,7 @@ jobs:
         shell: bash
         run: |
           for example in basic notes showcase two-frontends; do
-            ./gradlew -p "examples/$example" svelteVerifySync
+            ./gradlew -p "examples/$example" svelteInstall svelteVerifySync
           done
 
   example-bun:
