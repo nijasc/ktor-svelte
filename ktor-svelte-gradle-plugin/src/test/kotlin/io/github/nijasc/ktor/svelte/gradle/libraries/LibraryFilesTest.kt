@@ -174,14 +174,14 @@ class LibraryFilesTest {
 
     @Test
     fun `kotlin enum lists icons`() {
-        val enum = kotlinFiles(spec(lucide = true), listOf("House", "Icon3dRotate"), null, true).getValue("LucideIcon.kt")
+        val enum = typeFiles(spec(lucide = true), listOf("House", "Icon3dRotate")).getValue("LucideIcon.kt")
         assertContains(enum, "public enum class LucideIcon {")
         assertContains(enum, "    Icon3dRotate,")
     }
 
     @Test
     fun `kotlin messages escape text and take parameters`() {
-        val source = kotlinFiles(spec(i18n = cookieI18n), emptyList(), catalog, true).getValue("Messages.kt")
+        val source = kotlinFiles(spec(i18n = cookieI18n), catalog, true).getValue("Messages.kt")
         assertContains(source, "public fun appTitle(): String")
         assertContains(source, "public fun greeting(name: String): String = table.getValue(\"greeting\").replace(\"{name}\", name)")
         assertContains(source, "\"Hi {name}, it's \\\$5\"")
@@ -194,7 +194,7 @@ class LibraryFilesTest {
             MessageCatalog(
                 linkedMapOf("en" to mapOf("stats" to "{total} of {archived}", "intro" to longText)),
             )
-        val source = kotlinFiles(spec(i18n = cookieI18n), emptyList(), wide, true).getValue("Messages.kt")
+        val source = kotlinFiles(spec(i18n = cookieI18n), wide, true).getValue("Messages.kt")
         assertContains(
             source,
             "    public fun stats(\n        total: String,\n        archived: String,\n    ): String =\n" +
@@ -208,32 +208,41 @@ class LibraryFilesTest {
     @Test
     fun `kotlin language enum lists the configured locales`() {
         val i18n = I18nSpec(listOf("en", "pt-BR", "de"), "de", LocaleStrategy.Cookie)
-        val source = kotlinFiles(spec(i18n = i18n), emptyList(), null, true).getValue("AppLanguage.kt")
+        val source = typeFiles(spec(i18n = i18n), emptyList()).getValue("AppLanguage.kt")
         assertContains(source, "public enum class AppLanguage(\n    public val tag: String,\n) {")
         assertContains(source, "    En(\"en\"),\n    PtBr(\"pt-BR\"),\n    De(\"de\"),\n    ;")
         assertContains(source, "public val default: AppLanguage = De")
         assertContains(source, "public const val MIN_LENGTH: Int = 2")
         assertContains(source, "public const val MAX_LENGTH: Int = 4")
-        assertFalse("AppLanguage.kt" in kotlinFiles(spec(lucide = true), emptyList(), null, true))
+        assertFalse("AppLanguage.kt" in typeFiles(spec(lucide = true), emptyList()))
     }
 
     @Test
     fun `kotlin theme enum knows its shortest and longest constant name`() {
         val themes = DaisySpec(listOf("light", "shadcn-light", "dark"), "light", "dark", emptyList())
-        val source = kotlinFiles(spec(daisy = themes), emptyList(), null, true).getValue("AppTheme.kt")
+        val source = typeFiles(spec(daisy = themes), emptyList()).getValue("AppTheme.kt")
         assertContains(source, "    Light(\"light\"),\n    ShadcnLight(\"shadcn-light\"),\n    Dark(\"dark\"),\n    ;")
         assertContains(source, "public const val MIN_LENGTH: Int = 4")
         assertContains(source, "public const val MAX_LENGTH: Int = 11")
     }
 
     @Test
+    fun `only the enums are shared with other modules`() {
+        val full = spec(TailwindSpec(false, false), daisy, lucide = true, i18n = cookieI18n)
+        assertEquals(setOf("LucideIcon.kt", "AppTheme.kt", "AppLanguage.kt"), typeFiles(full, listOf("House")).keys)
+        assertEquals(setOf("Messages.kt", "Formats.kt", "CallExtensions.kt"), kotlinFiles(full, catalog, true).keys)
+        assertTrue(full.hasSharedTypes)
+        assertFalse(spec(TailwindSpec(false, false)).hasSharedTypes)
+    }
+
+    @Test
     fun `call extensions need the runtime dependency`() {
         val daisySpec = spec(TailwindSpec(false, false), daisy, i18n = cookieI18n)
-        val extensions = kotlinFiles(daisySpec, emptyList(), catalog, true).getValue("CallExtensions.kt")
+        val extensions = kotlinFiles(daisySpec, catalog, true).getValue("CallExtensions.kt")
         assertContains(extensions, "ApplicationCall.messages")
         assertContains(extensions, "ApplicationCall.theme")
         assertContains(extensions, "ApplicationCall.language: AppLanguage get() = AppLanguage.fromTag(svelteLocale) ?: AppLanguage.default")
-        assertFalse("CallExtensions.kt" in kotlinFiles(daisySpec, emptyList(), catalog, false))
+        assertFalse("CallExtensions.kt" in kotlinFiles(daisySpec, catalog, false))
     }
 
     @Test

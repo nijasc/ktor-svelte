@@ -253,19 +253,19 @@ class RoutesTest {
     fun `routes add a file, an import alias and kotlin, and nothing when off`() {
         val routes = listOf(routeOf("/"))
         assertContains(frontendFiles(spec(), null, false, routes).keys, "$GENERATED_DIR/routes.ts")
-        assertContains(kotlinFiles(spec(), emptyList(), null, false, routes).keys, "FrontendRoutes.kt")
+        assertContains(kotlinFiles(spec(), null, false, routes).keys, "FrontendRoutes.kt")
         assertFalse(spec().isEmpty)
         assertNull(frontendFiles(spec(routes = false), null, false, routes)["$GENERATED_DIR/routes.ts"])
-        assertNull(kotlinFiles(spec(routes = false), emptyList(), null, false, routes)["FrontendRoutes.kt"])
+        assertNull(kotlinFiles(spec(routes = false), null, false, routes)["FrontendRoutes.kt"])
     }
 
     @Test
     fun `i18n adds localizeHref for kotlin`() {
         val prefix = I18nSpec(listOf("en", "de"), "en", LocaleStrategy.UrlPrefix)
         val messages = MessageCatalog(linkedMapOf("en" to mapOf("a" to "A"), "de" to mapOf("a" to "A")))
-        val prefixed = kotlinFiles(spec(i18n = prefix), emptyList(), messages, true).getValue("CallExtensions.kt")
+        val prefixed = kotlinFiles(spec(i18n = prefix), messages, true).getValue("CallExtensions.kt")
         assertContains(prefixed, "if (path == \"/\") \"/\$svelteLocale\" else \"/\$svelteLocale\$path\"")
-        val cookie = kotlinFiles(spec(i18n = prefix.copy(strategy = LocaleStrategy.Cookie)), emptyList(), messages, true)
+        val cookie = kotlinFiles(spec(i18n = prefix.copy(strategy = LocaleStrategy.Cookie)), messages, true)
         assertContains(cookie.getValue("CallExtensions.kt"), "public fun ApplicationCall.localizeHref(path: String): String = path\n")
     }
 }

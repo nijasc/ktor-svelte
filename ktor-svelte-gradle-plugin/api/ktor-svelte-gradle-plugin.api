@@ -594,6 +594,7 @@ public abstract class io/github/nijasc/ktor/svelte/gradle/tasks/SvelteGenerateSo
 	public abstract fun getRouteFiles ()Lorg/gradle/api/file/ConfigurableFileCollection;
 	public abstract fun getRoutesDirectory ()Lorg/gradle/api/file/DirectoryProperty;
 	public abstract fun getSpec ()Lorg/gradle/api/provider/Property;
+	public abstract fun getTypesDirectory ()Lorg/gradle/api/file/DirectoryProperty;
 }
 
 public abstract class io/github/nijasc/ktor/svelte/gradle/tasks/SvelteGitHooksTask : org/gradle/api/DefaultTask {

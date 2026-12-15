@@ -142,6 +142,26 @@ svelte {
 }
 ```
 
+## Use the enums in other modules
+
+In a build with several modules, the generated enums are often needed below the app module, for example a user's preferred `AppLanguage` in the domain, or a `LucideIcon` in a DTO of an adapter module. The plugin compiles the enums on their own, in a `svelteTypes` source set, and offers them as a Gradle feature of the app module. Any module can depend on just that feature:
+
+```kotlin no-check
+dependencies {
+    implementation(projects.app) {
+        capabilities { requireFeature("svelte-types") }
+    }
+}
+```
+
+Use the path of the module that applies ktor-svelte, such as `projects.bootstrap` in the [layers layout](../guide/hexagonal-modules.md#layers-for-mid-sized-apps).
+
+| Shared with other modules | Stays in the app module |
+|---|---|
+| `AppLanguage`, `AppTheme` and `LucideIcon` | `Messages`, `Formats`, `FrontendRoutes`, `Emails`, the `ApplicationCall` extensions and every resource |
+
+The shared enums have no dependencies, not even on Ktor, so the module that uses them gets nothing else of the app on its classpath. The app module still depends on the module, and Gradle builds the enums first, so there is no cycle. The app module uses the same enums itself, so a `LucideIcon` from the domain is the one the routes and the generated TypeScript know.
+
 ## Tailwind
 
 `tailwind()` installs Tailwind 4 and wires Vite and the CSS. `typography()` and `forms()` add the official plugins. See [Styling: Tailwind](./styling.md#tailwind).

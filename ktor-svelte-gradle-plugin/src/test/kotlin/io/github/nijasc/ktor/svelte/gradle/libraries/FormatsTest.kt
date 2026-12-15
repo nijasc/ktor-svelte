@@ -97,7 +97,7 @@ class FormatsTest {
             "export function formatMoney(amount: number | string, currency: string, locale: Locale = getLocale()): string {",
         )
         assertFalse("\"ja\"" in script)
-        val kotlin = kotlinFiles(spec, emptyList(), catalog, true)
+        val kotlin = kotlinFiles(spec, catalog, true)
         val formats = kotlin.getValue("Formats.kt")
         assertContains(formats, "package app.generated")
         assertContains(

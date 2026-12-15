@@ -10,6 +10,7 @@ import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class LibrariesTest {
@@ -643,6 +644,94 @@ class LibrariesTest {
         val result = project.run("compileKotlin", "-Psvelte.skip=true")
 
         assertEquals(TaskOutcome.SUCCESS, result.task(":compileKotlin")?.outcome)
+    }
+
+    @Test
+    fun `other modules use the generated enums without the rest of the app`() {
+        val project = TestProject(dir)
+        dir.resolve("settings.gradle.kts").writeText("rootProject.name = \"sample\"\ninclude(\"domain\")\n")
+        project.buildScript(
+            """
+            plugins {
+                kotlin("jvm") version "${System.getProperty("ktorSvelte.kotlinVersion")}"
+                id("io.github.nijasc.ktor-svelte")
+            }
+
+            repositories {
+                mavenCentral()
+            }
+
+            dependencies {
+                implementation(project(":domain"))
+            }
+
+            svelte {
+                addRuntimeDependency = false
+                libraries {
+                    lucide()
+                    daisyUi()
+                    i18n { locales("en", "de") }
+                }
+            }
+
+            tasks.register<JavaExec>("printChoice") {
+                classpath = sourceSets["main"].runtimeClasspath
+                mainClass.set("AppKt")
+            }
+            """.trimIndent(),
+        )
+        dir.resolve("domain").mkdirs()
+        dir.resolve("domain/build.gradle.kts").writeText(
+            """
+            plugins {
+                kotlin("jvm")
+            }
+
+            repositories {
+                mavenCentral()
+            }
+
+            dependencies {
+                implementation(project(":")) {
+                    capabilities { requireFeature("svelte-types") }
+                }
+            }
+            """.trimIndent(),
+        )
+        addLucide(project)
+        messages(project)
+        project.run("svelteSync")
+        dir.resolve("domain/src/main/kotlin/Preferences.kt").apply { parentFile.mkdirs() }.writeText(
+            """
+            import io.github.nijasc.ktorsvelte.AppLanguage
+            import io.github.nijasc.ktorsvelte.AppTheme
+            import io.github.nijasc.ktorsvelte.LucideIcon
+
+            data class Preferences(val language: AppLanguage, val theme: AppTheme, val icon: LucideIcon)
+
+            fun defaults(): Preferences = Preferences(AppLanguage.De, AppTheme.default, LucideIcon.House)
+            """.trimIndent(),
+        )
+        dir.resolve("src/main/kotlin/App.kt").apply { parentFile.mkdirs() }.writeText(
+            """
+            import io.github.nijasc.ktorsvelte.Messages
+
+            fun main() {
+                val preferences = defaults()
+                println("choice=" + Messages.forLocale(preferences.language.tag).hello("Nils") + " " + preferences.theme.cssName)
+            }
+            """.trimIndent(),
+        )
+        dir.resolve("domain/src/main/kotlin/Leak.kt").writeText("val leak = io.github.nijasc.ktorsvelte.Messages.defaultLocale\n")
+
+        val leak = project.runAndFail(":domain:compileKotlin", "-Psvelte.skip=true")
+        assertContains(leak.output, "Unresolved reference")
+        assertNull(leak.task(":compileKotlin"))
+
+        dir.resolve("domain/src/main/kotlin/Leak.kt").delete()
+        val result = project.run("printChoice", "-Psvelte.skip=true")
+        assertContains(result.output, "choice=Hallo Nils light")
+        assertNotNull(result.task(":compileSvelteTypesKotlin"))
     }
 
     @Test

@@ -240,6 +240,20 @@ dependencies {
 
 Put a route in a module without it, and its request and response types are missing from `types.ts`.
 
+## Generated enums in the domain
+
+The generated `AppLanguage`, `AppTheme` and `LucideIcon` are compiled apart from the rest of `app`, so a domain or adapter module can use them without seeing `app`. Depend on that part only:
+
+```kotlin no-check
+dependencies {
+    implementation(projects.app) {
+        capabilities { requireFeature("svelte-types") }
+    }
+}
+```
+
+With layers, depend on `projects.bootstrap` instead. `Messages`, `FrontendRoutes` and the `ApplicationCall` extensions stay in `app`. See [Use the enums in other modules](../features/frontend-libraries.md#use-the-enums-in-other-modules).
+
 ## Add a feature
 
 1. Copy a feature, such as `features/catalog`, with its three modules to `features/billing`, and rename the packages, the classes and the `projects.features.catalog` accessors in the three build files. Without a feature to copy, create the three modules: `domain` depends on `projects.kernel`, `application` on its `domain`, and `adapters` applies `ktor-routes-conventions` and depends on its `application` and `projects.platform`.

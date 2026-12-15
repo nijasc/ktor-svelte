@@ -27,6 +27,7 @@ import io.github.nijasc.ktor.svelte.gradle.libraries.routesImportFrom
 import io.github.nijasc.ktor.svelte.gradle.libraries.runtimeProperties
 import io.github.nijasc.ktor.svelte.gradle.libraries.samePixels
 import io.github.nijasc.ktor.svelte.gradle.libraries.scanRoutes
+import io.github.nijasc.ktor.svelte.gradle.libraries.typeFiles
 import io.github.nijasc.ktor.svelte.gradle.libraries.usedIcons
 import io.github.nijasc.ktor.svelte.gradle.libraries.writePng
 import org.gradle.api.DefaultTask
@@ -340,6 +341,9 @@ public abstract class SvelteGenerateSourcesTask : DefaultTask() {
     public abstract val kotlinDirectory: DirectoryProperty
 
     @get:OutputDirectory
+    public abstract val typesDirectory: DirectoryProperty
+
+    @get:OutputDirectory
     public abstract val resourcesDirectory: DirectoryProperty
 
     @TaskAction
@@ -365,7 +369,11 @@ public abstract class SvelteGenerateSourcesTask : DefaultTask() {
         val routes = if (current.routes) scanRoutes(routesDirectory.get().asFile) else null
         writeOnlyWhatChanged(
             kotlinDirectory.get().asFile,
-            kotlinFiles(current, icons, catalog, hasRuntimeDependency.get(), routes).mapKeys { (name, _) -> "$packagePath/$name" },
+            kotlinFiles(current, catalog, hasRuntimeDependency.get(), routes).mapKeys { (name, _) -> "$packagePath/$name" },
+        )
+        writeOnlyWhatChanged(
+            typesDirectory.get().asFile,
+            typeFiles(current, icons).mapKeys { (name, _) -> "$packagePath/$name" },
         )
         writeOnlyWhatChanged(resourcesDirectory.get().asFile, mapOf("ktor-svelte/libraries.properties" to runtimeProperties(current)))
     }

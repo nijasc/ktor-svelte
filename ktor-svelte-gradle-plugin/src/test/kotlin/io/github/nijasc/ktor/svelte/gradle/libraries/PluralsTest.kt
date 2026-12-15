@@ -195,7 +195,7 @@ class PluralsTest {
                 "ja" to mapOf("notes" to "{count, plural, other {#}} {name}", "hello" to "y {name}"),
             )
         val spec = LibrarySpec(null, null, false, i18n, 5173, "app.generated")
-        val source = kotlinFiles(spec, emptyList(), all, true).getValue("Messages.kt")
+        val source = kotlinFiles(spec, all, true).getValue("Messages.kt")
         assertContains(
             source,
             "    public fun notes(\n        count: Int,\n        name: String,\n    ): String = formatMessage(table.getValue(\"notes\"), mapOf(\"count\" to count, \"name\" to name), locale)",
@@ -213,6 +213,6 @@ class PluralsTest {
                 "ru" to mapOf("hello" to "x {name}"),
                 "ja" to mapOf("hello" to "y {name}"),
             )
-        assertFalse("pluralCategory" in kotlinFiles(spec, emptyList(), plain, true).getValue("Messages.kt"))
+        assertFalse("pluralCategory" in kotlinFiles(spec, plain, true).getValue("Messages.kt"))
     }
 }
