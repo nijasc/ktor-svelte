@@ -7,6 +7,7 @@ import io.github.nijasc.ktor.svelte.gradle.libraries.I18nSpec
 import io.github.nijasc.ktor.svelte.gradle.libraries.LibrarySpec
 import io.github.nijasc.ktor.svelte.gradle.libraries.TailwindSpec
 import io.github.nijasc.ktor.svelte.gradle.libraries.fontSpecOf
+import io.github.nijasc.ktor.svelte.gradle.libraries.hasSharedTypes
 import io.github.nijasc.ktor.svelte.gradle.libraries.installableSpecOf
 import io.github.nijasc.ktor.svelte.gradle.tasks.BuildTimings
 import io.github.nijasc.ktor.svelte.gradle.tasks.DeleteUnlockedFiles
@@ -63,9 +64,12 @@ import org.gradle.api.GradleException
 import org.gradle.api.Plugin
 import org.gradle.api.Project
 import org.gradle.api.Task
+import org.gradle.api.artifacts.Dependency
+import org.gradle.api.artifacts.ProjectDependency
 import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.file.FileCollection
 import org.gradle.api.plugins.JavaApplication
+import org.gradle.api.plugins.JavaPlugin
 import org.gradle.api.plugins.JavaPluginExtension
 import org.gradle.api.plugins.jvm.JvmTestSuite
 import org.gradle.api.provider.Provider
@@ -91,6 +95,8 @@ import javax.inject.Inject
 
 private const val TASK_GROUP = "svelte"
 private const val DEFAULT_GENERATED_PACKAGE = "io.github.nijasc.ktorsvelte"
+private const val SHARED_TYPES_SOURCE_SET = "svelteTypes"
+private const val SHARED_TYPES_FEATURE = "svelte-types"
 private const val DEFAULT_APP_URL = "http://localhost:8080"
 
 private class KotlinFormatter(
@@ -601,6 +607,7 @@ public abstract class KtorSveltePlugin : Plugin<Project> {
                         .map { it.asFileTree },
                 )
                 task.kotlinDirectory.set(project.layout.buildDirectory.dir("generated/ktor-svelte/kotlin"))
+                task.typesDirectory.set(project.layout.buildDirectory.dir("generated/ktor-svelte/types"))
                 task.resourcesDirectory.set(project.layout.buildDirectory.dir("generated/ktor-svelte/config"))
                 task.onlyIf("libraries are configured") { !librarySpec.get().isEmpty }
                 task.mustRunAfter("svelteSync")
@@ -619,6 +626,26 @@ public abstract class KtorSveltePlugin : Plugin<Project> {
             main.java.srcDir(generate.flatMap { it.kotlinDirectory })
             main.resources.srcDir(generate.flatMap { it.resourcesDirectory })
             main.resources.srcDir(buildInfo.flatMap { it.outputDirectory })
+        }
+        wireSharedTypes(project, sourceSets, generate, librarySpec)
+    }
+
+    private fun wireSharedTypes(
+        project: Project,
+        sourceSets: SourceSetContainer,
+        generate: TaskProvider<SvelteGenerateSourcesTask>,
+        librarySpec: Provider<LibrarySpec>,
+    ) {
+        val types = sourceSets.create(SHARED_TYPES_SOURCE_SET) { it.java.srcDir(generate.flatMap { task -> task.typesDirectory }) }
+        project.extensions.getByType(JavaPluginExtension::class.java).registerFeature(SHARED_TYPES_SOURCE_SET) { feature ->
+            feature.usingSourceSet(types)
+        }
+        val self = project.dependencies.project(mapOf("path" to project.path)) as ProjectDependency
+        self.capabilities { it.requireFeature(SHARED_TYPES_FEATURE) }
+        project.configurations.named(JavaPlugin.IMPLEMENTATION_CONFIGURATION_NAME) { implementation ->
+            implementation.dependencies.addAllLater(
+                librarySpec.map { spec -> if (spec.hasSharedTypes) listOf<Dependency>(self) else emptyList() },
+            )
         }
     }
 

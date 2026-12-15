@@ -24,17 +24,25 @@ internal fun kotlinString(value: String): String =
 
 internal fun fileHeader(generatedPackage: String): String = "// $GENERATED_MARKER\npackage $generatedPackage\n\n"
 
-internal fun kotlinFiles(
+internal val LibrarySpec.hasSharedTypes: Boolean get() = lucide || daisy != null || i18n != null
+
+internal fun typeFiles(
     spec: LibrarySpec,
     iconConstants: List<String>,
-    messages: MessageCatalog?,
-    hasRuntimeDependency: Boolean,
-    routes: List<FrontendRoute>? = null,
 ): Map<String, String> =
     buildMap {
         if (spec.lucide) put("LucideIcon.kt", lucideEnum(spec.generatedPackage, iconConstants))
         if (spec.daisy != null) put("AppTheme.kt", themeEnum(spec.generatedPackage, spec.daisy))
         if (spec.i18n != null) put("AppLanguage.kt", languageEnum(spec.generatedPackage, spec.i18n))
+    }.withDocLinks()
+
+internal fun kotlinFiles(
+    spec: LibrarySpec,
+    messages: MessageCatalog?,
+    hasRuntimeDependency: Boolean,
+    routes: List<FrontendRoute>? = null,
+): Map<String, String> =
+    buildMap {
         if (spec.i18n != null && messages != null) {
             put("Messages.kt", messagesClass(spec, messages))
             put("Formats.kt", formatsClass(spec.generatedPackage, spec.i18n))

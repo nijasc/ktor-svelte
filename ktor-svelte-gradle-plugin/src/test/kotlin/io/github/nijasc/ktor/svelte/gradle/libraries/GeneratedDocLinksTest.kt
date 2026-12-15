@@ -54,7 +54,8 @@ class GeneratedDocLinksTest {
         val files =
             frontendFiles(spec, catalog, false, emptyList()) +
                 iconSources(listOf("plus")) +
-                kotlinFiles(spec, listOf("Plus"), catalog, hasRuntimeDependency = true, routes = emptyList())
+                kotlinFiles(spec, catalog, hasRuntimeDependency = true, routes = emptyList()) +
+                typeFiles(spec, listOf("Plus"))
         val marked = files.filterValues { GENERATED_MARKER in it.substringBefore('\n') }
 
         assertTrue(marked.size > 20)
