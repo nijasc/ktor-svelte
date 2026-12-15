@@ -26,6 +26,7 @@ ktor {
 }
 
 svelte {
+    subresourceIntegrity = true
     libraries {
         tailwind {
             typography()
