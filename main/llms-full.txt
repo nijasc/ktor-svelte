@@ -9737,6 +9737,7 @@ install(Svelte) {
 | --- | --- | --- | --- |
 | `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy` | On | `securityHeaders { }` | [Security headers](#security-headers) |
 | Content Security Policy for HTML pages | On, with hashes of the inline scripts | `securityHeaders { }` | [Content Security Policy](#content-security-policy) |
+| Subresource Integrity for the files a page loads | Off | `svelte { subresourceIntegrity = true }` in Gradle | [Subresource Integrity](#subresource-integrity) |
 | Cross-site writes to the API | Refused with 403 | `originCheck`, `allowedOrigins(...)` | [API request guards](#api-request-guards) |
 | Size of API request bodies | 1 MiB | `maxApiBodySize` | [Body size limit](#body-size-limit) |
 | Nesting of JSON bodies | 64 levels | `maxJsonDepth`, `maxJsonStringLength` | [JSON shape](#json-shape) |
@@ -9821,6 +9822,30 @@ securityHeaders { enabled = false }
 ```
 
 The first turns off only the automatic CSP. The second turns off all security headers.
+
+## Subresource Integrity
+
+Turn it on in `build.gradle.kts`:
+
+```kotlin
+svelte {
+    subresourceIntegrity = true
+}
+```
+
+`svelteBundle` then adds a SHA-384 `integrity` attribute to every `<link rel="stylesheet">`, `<link rel="preload">`, `<link rel="modulepreload">` and `<script src>` in your pages that points at a file of the build:
+
+```html
+<link href="./_app/immutable/entry/start.CEWtST0c.js" rel="modulepreload" integrity="sha384-nsLIJbXx...">
+```
+
+The browser checks each file against its hash and refuses to run one that does not match, for example a script that a CDN, a proxy or a cache changed after the build.
+
+- The entry scripts and every module a page preloads are checked. SvelteKit imports them through these preloads, so the hash covers them too. Chunks that are only loaded later, on client-side navigation, are not listed in the page and are not checked.
+- Links to other hosts, files that are not in the build and elements that already have `integrity` are left as they are.
+- A page that gets hashes loses the `.br` and `.gz` files the adapter made for it, because they no longer match. With `precompress = true`, the default, the page is gzipped again, so only HTML pages lose Brotli.
+- It works for [other frontends](https://nijasc.github.io/ktor-svelte/main/guide/multiple-frontends) too, and for `SvelteSource.Classpath`. `SvelteSource.Directory` serves the build as it is, without hashes.
+- Anything that rewrites your JavaScript or CSS on the way, such as minification or script injection by a CDN, breaks the page. Turn those features off first.
 
 ## API request guards
 
@@ -15109,6 +15134,7 @@ svelte {
     timingSummary = true
     agentsGuide = true
     precompress = true
+    subresourceIntegrity = false
     verifyLeaks = true
     dev {
         port = 5173
@@ -15140,6 +15166,7 @@ svelte {
 | `timingSummary` | `true` | Ends a build that ran the frontend with a short table of how long each step took. See [Build times](#build-times) |
 | `agentsGuide` | `true` | Writes `src/lib/ktor-svelte/AGENTS.md`, a guide for coding assistants, with the other generated files. Set `false` to leave it out, and `svelteSync` deletes the generated copy. See [Guide for coding assistants](https://nijasc.github.io/ktor-svelte/main/features/components#guide-for-coding-assistants) |
 | `precompress` | `true` | Gzips text files of 1 KiB or more that have no `.br` or `.gz` variant yet, such as SVG, JSON and fonts from `static/`, and keeps the result only when it saves at least 10% |
+| `subresourceIntegrity` | `false` | Adds an `integrity` hash to every stylesheet, preload and module script a page loads from the build, so the browser refuses a file that was changed after the build. See [Subresource Integrity](https://nijasc.github.io/ktor-svelte/main/security#subresource-integrity) |
 | `verifyLeaks` | `true` | Runs `svelteVerifyLeaks` before the build goes into the JAR. See [Secrets in the frontend build](https://nijasc.github.io/ktor-svelte/main/features/runtime-config#secrets-in-the-frontend-build) |
 | `libraries { }` | empty | Tailwind, DaisyUI, Lucide, i18n, typed routes and more. See [Libraries](#libraries) |
 | `utils { }` | empty | Helpers for the Kotlin side, such as `flyway { }`, which adds `generateMigrations`. See [Utils](#utils) |
@@ -15358,7 +15385,7 @@ These run as part of `jar` and `processResources`, so you rarely call them yours
 | `svelteInstall` | Installs the frontend dependencies from the lockfile |
 | `svelteBuild` | Builds the frontend with `buildScript` |
 | `svelteVerifyLeaks` | Fails when a secret value from the environment or a `.env` file is in the frontend build. Runs after `svelteBuild` while `verifyLeaks` is on. See [Secrets in the frontend build](https://nijasc.github.io/ktor-svelte/main/features/runtime-config#secrets-in-the-frontend-build) |
-| `svelteBundle` | Copies the build into the JAR's resources with its manifest, and precompresses files |
+| `svelteBundle` | Copies the build into the JAR's resources with its manifest, precompresses files and, with `subresourceIntegrity`, adds integrity hashes to pages |
 | `svelteInstallAdmin`, `svelteBuildAdmin`, `svelteBundleAdmin` | The same for each [other frontend](https://nijasc.github.io/ktor-svelte/main/guide/multiple-frontends), named after it. `svelteDevAdmin` starts its Vite |
 | `svelteSync` | Installs configured libraries and writes their generated files. Short name `sync` |
 | `svelteVerifySync` | Fails if libraries don't match your config. Runs before every frontend build |
@@ -15966,6 +15993,7 @@ What each release was built and tested with, read from the release's tagged sour
 | ktor-svelte | Ktor | Kotlin | JVM | Gradle tested | SvelteKit |
 |---|---|---|---|---|---|
 | main (unreleased) | 3.6+ (tested 3.6.2) | 2.3+ (built with 2.4.21) | 17+ | 8.14.6, 9.9.4 | 3.x (tested 3.1.1) |
+| 1.14.0 | 3.6+ (tested 3.6.2) | 2.3+ (built with 2.4.21) | 17+ | 8.14.6, 9.9.4 | 3.x (tested 3.1.1) |
 | 1.13.0 | 3.6+ (tested 3.6.2) | 2.3+ (built with 2.4.21) | 17+ | 8.14.6, 9.9.4 | 3.x (tested 3.1.1) |
 | 1.12.0 | 3.6+ (tested 3.6.2) | 2.3+ (built with 2.4.21) | 17+ | 8.14.6, 9.9.3 | 3.x (tested 3.1.1) |
 | 1.11.0 | 3.6+ (tested 3.6.2) | 2.3+ (built with 2.4.21) | 17+ | 8.14.6, 9.9.3 | 3.x (tested 3.1.1) |
