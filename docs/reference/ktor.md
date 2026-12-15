@@ -31,6 +31,7 @@ install(Svelte) {
     mailer = null
     inlinePublicConfig = true
     buildHeader = true
+    preloadHeaders = true
     requestIds = true
     accessLog = false
     publicBuildInfo = false
@@ -215,6 +216,7 @@ See [API request guards](../security.md#api-request-guards).
 | `transport { }` | nothing installed | JSON, XML and compression: `json { }`, `xml()`, `negotiation { }`, `compression { }`. See [Transport](../features/transport.md) |
 | `mailer` | `null` | The `Mailer` that sends `application.mailer` emails outside development. See [Emails](../guide/dev-workflow.md#emails) |
 | `buildHeader` | `true` | Sends the frontend build fingerprint on API responses as `X-Ktor-Svelte-Build`, so the client can notice a deploy |
+| `preloadHeaders` | `true` | Lists each page's stylesheets, preloaded fonts and JavaScript modules in a `Link` header, so a CDN can send 103 Early Hints. See [Preload headers](./how-it-works.md#preload-headers) |
 | `requestIds` | `true` | Gives every request an `X-Request-Id`, keeps one sent by the client and logs it with unhandled errors |
 
 ## Built-in endpoints

@@ -15,6 +15,7 @@ import io.ktor.server.http.content.suppressCompression
 import io.ktor.server.request.acceptEncodingItems
 import io.ktor.server.request.header
 import io.ktor.server.request.httpMethod
+import io.ktor.server.request.path
 import io.ktor.server.response.header
 import io.ktor.server.response.respond
 import io.ktor.server.response.respondBytes
@@ -41,6 +42,7 @@ internal class AssetResponder(
     private val contentSecurityPolicy: PageContentSecurityPolicy? = null,
     private val configInjector: ConfigInjector? = null,
     private val pageData: PageDataInliner? = null,
+    private val preloads: PagePreloads? = null,
 ) {
     private val prepared = ConcurrentHashMap<String, PreparedHeaders>()
 
@@ -69,6 +71,7 @@ internal class AssetResponder(
         if (contentSecurityPolicy != null && headers.isHtml) {
             call.response.header(CONTENT_SECURITY_POLICY_HEADER, contentSecurityPolicy.forPage(path, entry))
         }
+        if (headers.isHtml) sendPreloads(call, path, entry)
         if (configInjector != null && headers.isHtml) {
             configInjector.pageFor(path, entry)?.let { page ->
                 respondInjected(call, page, status, notFound, contentType)
@@ -130,7 +133,16 @@ internal class AssetResponder(
                 ?: error("ktor-svelte manifest lists '$path', but the file could not be opened.")
         call.response.header(HttpHeaders.CacheControl, "private, no-store")
         if (contentSecurityPolicy != null) call.response.header(CONTENT_SECURITY_POLICY_HEADER, contentSecurityPolicy.forPage(path, entry))
+        sendPreloads(call, path, entry)
         call.respondBytes(injectIntoHead(html, element).toByteArray(), contentType)
+    }
+
+    private fun sendPreloads(
+        call: ApplicationCall,
+        path: String,
+        entry: ManifestEntry,
+    ) {
+        preloads?.headerFor(path, entry, call.request.path())?.let { call.response.header(HttpHeaders.Link, it) }
     }
 
     private suspend fun respondInjected(

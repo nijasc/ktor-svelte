@@ -226,7 +226,7 @@ The dev loop, the dev panel and the tools around them.
 | [Railway](../guide/deployment.md#railway) | `svelteDeploy` writes Railway's config from what the project knows | Gradle |
 | [A plain server](../guide/deployment.md#a-plain-server) | A systemd unit for the JAR | Docs |
 | [Behind a reverse proxy](../guide/deployment.md#behind-a-reverse-proxy) | nginx, Caddy or a load balancer in front to terminate TLS | Docs |
-| [Caching and precompressed files](../reference/how-it-works.md) | Immutable caching, ETags, zstd, Brotli and gzip, real 404s for stale chunks | Ktor plugin, Gradle |
+| [Caching and precompressed files](../reference/how-it-works.md) | Immutable caching, ETags, zstd, Brotli and gzip, preload headers for Early Hints, real 404s for stale chunks | Ktor plugin, Gradle |
 | [Built-in endpoints](./endpoints.md) | Sitemap, `robots.txt`, a default favicon, status, health and Swagger UI | Ktor plugin |
 | [Health endpoint](./endpoints.md#health-endpoint) | `/_ktor-svelte/health` for load balancers, with your own checks | Ktor plugin |
 | [Monitoring](../guide/monitoring.md) | What to watch in production, in one place | Ktor plugin |

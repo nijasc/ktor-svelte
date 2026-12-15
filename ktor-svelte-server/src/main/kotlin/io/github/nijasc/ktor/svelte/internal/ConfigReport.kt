@@ -52,6 +52,7 @@ internal fun configReport(config: SvelteConfig): JsonObject =
         put("inlinePublicConfig", config.inlinePublicConfig)
         put("publicConfig", config.publicConfigProvider != null)
         put("buildHeader", config.buildHeader)
+        put("preloadHeaders", config.preloadHeaders)
         put("requestIds", config.requestIds)
         put("accessLog", config.accessLog)
         put("publicBuildInfo", config.publicBuildInfo)

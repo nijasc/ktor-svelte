@@ -548,6 +548,7 @@ public final class io/github/nijasc/ktor/svelte/SvelteConfig {
 	public final fun getMaxJsonStringLength ()Ljava/lang/Integer;
 	public final fun getNotFoundPage ()Ljava/lang/String;
 	public final fun getOriginCheck ()Z
+	public final fun getPreloadHeaders ()Z
 	public final fun getPublicBuildInfo ()Z
 	public final fun getRequestIds ()Z
 	public final fun getRouting ()Lio/github/nijasc/ktor/svelte/SvelteRouting;
@@ -589,6 +590,7 @@ public final class io/github/nijasc/ktor/svelte/SvelteConfig {
 	public final fun setOriginCheck (Z)V
 	public final fun setPermissions (Ljava/lang/Class;Ljava/util/List;Lkotlin/reflect/KClass;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function3;)V
 	public final fun setPreferences (Ljava/lang/String;Lio/ktor/openapi/JsonSchema;Ljava/lang/String;Lkotlin/reflect/KClass;Ljava/lang/String;Lio/ktor/util/reflect/TypeInfo;Lio/ktor/util/reflect/TypeInfo;Ljava/lang/Object;Lkotlin/jvm/functions/Function3;Lkotlin/jvm/functions/Function4;)V
+	public final fun setPreloadHeaders (Z)V
 	public final fun setPublicBuildInfo (Z)V
 	public final fun setPublicConfig (Ljava/lang/String;Lio/ktor/openapi/JsonSchema;)V
 	public final fun setPublicConfig (Lkotlin/jvm/functions/Function0;Lio/ktor/openapi/JsonSchema;)V
