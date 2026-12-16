@@ -1814,6 +1814,7 @@ Pages, links, styling and components, turned on in Gradle and typed on both side
 | [ThemeToggle and LocaleSwitch](https://nijasc.github.io/ktor-svelte/main/features/components#themetoggle-and-localeswitch) | Theme and language switches that know your configuration | Generated client |
 | [TimeAgo](https://nijasc.github.io/ktor-svelte/main/features/components#timeago) | A relative time that keeps itself current | Generated client |
 | [NavigationProgress](https://nijasc.github.io/ktor-svelte/main/features/components#navigationprogress) | A thin bar while SvelteKit navigates | Generated client |
+| [ViewTransitions](https://nijasc.github.io/ktor-svelte/main/features/components#viewtransitions) | A fade between pages, with the View Transitions API | Generated client |
 | [Modals](https://nijasc.github.io/ktor-svelte/main/features/components#modals) | `modal()` opens a `<dialog>` and tells you how it closed | Generated client |
 | [Toasts](https://nijasc.github.io/ktor-svelte/main/features/components#toasts) | A `toast()` helper and an optional reload prompt | Gradle, Generated client |
 
@@ -1850,7 +1851,7 @@ The dev loop, the dev panel and the tools around them.
 | [Setup script](https://nijasc.github.io/ktor-svelte/main/guide/getting-started) | One command creates a project with everything wired up | Script |
 | [Configurator](https://nijasc.github.io/ktor-svelte/main/guide/configurator) | Tick options and copy the settings | This site |
 | [Dev workflow](https://nijasc.github.io/ktor-svelte/main/guide/dev-workflow) | `svelteDevAll` runs Vite, the compiler and your app with hot reload on one port, in one readable log | Gradle |
-| [Dev panel](https://nijasc.github.io/ktor-svelte/main/guide/dev-workflow) | Every API call with replay, curl, payload size, SQL counts and duplicates, plus status, slowest routes, environment, migrations, memory and threads, caught emails, cookies, clear site data, routes, public config, accessibility and a theme editor | Ktor plugin |
+| [Dev panel](https://nijasc.github.io/ktor-svelte/main/guide/dev-workflow) | Every API call with replay, curl, payload size, SQL counts and duplicates, plus status, slowest routes, a waterfall of each navigation, environment, migrations, memory and threads, caught emails, cookies, clear site data, routes, public config, accessibility and a theme editor | Ktor plugin |
 | [Server error overlay](https://nijasc.github.io/ktor-svelte/main/guide/dev-workflow) | A failed call shows the exception and a link to your code in the browser | Ktor plugin |
 | [Browser logs in your console](https://nijasc.github.io/ktor-svelte/main/guide/dev-workflow) | `console.log` and browser errors land in the dev log | Ktor plugin |
 | [Restart summary and startup timing](https://nijasc.github.io/ktor-svelte/main/guide/dev-workflow) | What caused a restart, how long it took, and where startup time went | Gradle, Ktor plugin |
@@ -7524,6 +7525,7 @@ The components import from `#api`, so they need `generateTs = true` on the serve
 | [`FileDrop`](#filedrop) | `components()` | A drop area with progress for an upload route |
 | [`ErrorPage`](#errorpage) | `components()` | The page SvelteKit shows when a page fails, with `+error.svelte` |
 | [`NavigationProgress`](#navigationprogress) | `components()` | A thin bar while a navigation waits |
+| [`ViewTransitions`](#viewtransitions) | `components()` | Fades between pages |
 | [`ThemeToggle`](#themetoggle-and-localeswitch) | `components()` and `daisyUi` | Switches the theme |
 | [`LocaleSwitch`](#themetoggle-and-localeswitch) | `components()` and `i18n` | Switches the language |
 | [`TimeAgo`](#timeago) | `components()` and `i18n` | "3 minutes ago" that stays current |
@@ -8390,6 +8392,40 @@ A thin bar at the top of the page while SvelteKit navigates, which includes the 
 - Its color is the theme's primary color with DaisyUI, and the text color otherwise. Set the CSS variable `--ktor-svelte-progress` to choose another.
 - It is announced as a progress bar with the name `label`.
 - With "reduce motion" set in the visitor's system, it is a still line.
+
+## ViewTransitions
+
+Fades from one page to the next on every client-side navigation, with the browser's [View Transitions API](https://developer.mozilla.org/en-US/docs/Web/API/View_Transition_API). Put it in the root layout, once, next to `NavigationProgress`:
+
+```svelte
+<script lang="ts">
+    import NavigationProgress from '#components/NavigationProgress.svelte';
+    import ViewTransitions from '#components/ViewTransitions.svelte';
+
+    let { children } = $props();
+</script>
+
+{@render children()}
+```
+
+| Prop | Default | Meaning |
+|---|---|---|
+| `skip` | Skips navigations that stay on the same path | A function that gets SvelteKit's `OnNavigate` and returns `true` for navigations that should not animate |
+
+- Only the query or the hash changing, as with [search as you type](https://nijasc.github.io/ktor-svelte/main/recipes/search-as-you-type), does not animate by default, so typing does not flicker.
+- Browsers without the API, full page loads and visitors with "reduce motion" set in their system get the plain navigation.
+- The default is a cross-fade. Name an element with the CSS property `view-transition-name` to animate it on its own, and style the transition with `::view-transition-old()` and `::view-transition-new()`:
+
+```css
+header {
+    view-transition-name: header;
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+    animation-duration: 150ms;
+}
+```
 
 ## Modals
 
@@ -10721,6 +10757,7 @@ The panel is made for a quick look while you use a page. **Dashboard** in its he
 | [Save fixtures](#save-fixtures) | The calls of this page as JSON for frontend tests |
 | [Clear site data](#clear-site-data) | This browser as a first-time visitor, in one click |
 | [Slowest routes](#slowest-routes) | The API routes that took the most time since the app started |
+| [Waterfall](#waterfall) | The API calls of one navigation on a time line, with the server's share of each |
 | [Emails](#emails) | Emails the app sent in development, caught instead of sent |
 | [Status](#status) | Versions, health, Vite, refusals and the settings in effect |
 | [Environment](#environment) | Config, environment variables and system properties the app sees, secrets hidden |
@@ -10804,7 +10841,19 @@ The **Slowest routes** section ranks the API routes by the time the server spent
 - A route at the top is where speeding up pays most: a route that is a little slow and called on every page often costs more than one that is very slow once.
 - **Refresh** updates it. A restart, such as after a Kotlin change, starts the count again.
 
-It counts every API call the server answered, also those from other tabs. For the calls of one page, look at the [request log](#request-log).
+It counts every API call the server answered, also those from other tabs. For the calls of one page, look at the [request log](#request-log) or the [waterfall](#waterfall).
+
+### Waterfall
+
+The **Waterfall** section draws the API calls of one navigation on a time line, so you see at a glance why a page takes long to show its data: one slow call, or several calls that wait for each other.
+
+- A navigation starts with the first page load, a click on a link to another page, or the browser's back and forward buttons. Calls made after a second without any call, such as after a `goto()`, start a new one too.
+- Each bar runs from the moment the page sent the call until the answer arrived. Its bright part is the time the server spent on it, so the rest is the network, the browser and the dev proxy.
+- A path in yellow started right after another call was answered. That is often a `load` function with one `await` after the other. If the second call does not need the first one's answer, start both with `Promise.all`.
+- Hover a line for its start, its time, the server's share and the file that made the call.
+- The list above the time line picks one of the last 10 navigations that made calls. **Clear** in the panel's head empties it.
+
+Times come from this tab, so the waterfall shows only the calls of the page you are looking at.
 
 ### Emails
 
@@ -16039,6 +16088,7 @@ What each release was built and tested with, read from the release's tagged sour
 | ktor-svelte | Ktor | Kotlin | JVM | Gradle tested | SvelteKit |
 |---|---|---|---|---|---|
 | main (unreleased) | 3.6+ (tested 3.6.2) | 2.3+ (built with 2.4.21) | 17+ | 8.14.6, 9.9.4 | 3.x (tested 3.1.1) |
+| 1.15.0 | 3.6+ (tested 3.6.2) | 2.3+ (built with 2.4.21) | 17+ | 8.14.6, 9.9.4 | 3.x (tested 3.1.1) |
 | 1.14.0 | 3.6+ (tested 3.6.2) | 2.3+ (built with 2.4.21) | 17+ | 8.14.6, 9.9.4 | 3.x (tested 3.1.1) |
 | 1.13.0 | 3.6+ (tested 3.6.2) | 2.3+ (built with 2.4.21) | 17+ | 8.14.6, 9.9.4 | 3.x (tested 3.1.1) |
 | 1.12.0 | 3.6+ (tested 3.6.2) | 2.3+ (built with 2.4.21) | 17+ | 8.14.6, 9.9.3 | 3.x (tested 3.1.1) |
