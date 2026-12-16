@@ -674,6 +674,20 @@ class DevModeBrowserTest {
     }
 
     @Test
+    fun `the dev panel shows the calls of a navigation on one time line with the server's share`() {
+        waitFor("the board", 60) { reachBoard(page) }
+        val panel = page.locator("[data-ktor-svelte-panel]")
+        panel.locator(".toggle").click()
+        panel.locator(".waterfall summary").click()
+        assertThat(panel.locator(".waterfall-note")).containsText("from the navigation to the last answer")
+        assertThat(panel.locator(".waterfall-pick option").first()).hasText(Pattern.compile("^/.* \\(\\d+ calls?\\)$"))
+        val first = panel.locator(".waterfall-row").first()
+        assertThat(first.locator(".path")).hasText(Pattern.compile("^(GET|POST|PUT|PATCH|DELETE) /api/"))
+        assertThat(first.locator(".ms")).hasText(Pattern.compile("^\\d+(\\.\\d)? m?s$"))
+        assertThat(panel.locator(".waterfall-server").first()).isAttached()
+    }
+
+    @Test
     fun `the dev panel lists this browser's cookies as the server reads them and clears them`() {
         page.navigate("/board")
         assertThat(page).hasURL(Pattern.compile(".*/login(\\?next=.*)?$"))
