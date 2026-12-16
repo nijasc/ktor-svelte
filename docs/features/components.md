@@ -47,6 +47,7 @@ The components import from `#api`, so they need `generateTs = true` on the serve
 | [`FileDrop`](#filedrop) | `components()` | A drop area with progress for an upload route |
 | [`ErrorPage`](#errorpage) | `components()` | The page SvelteKit shows when a page fails, with `+error.svelte` |
 | [`NavigationProgress`](#navigationprogress) | `components()` | A thin bar while a navigation waits |
+| [`ViewTransitions`](#viewtransitions) | `components()` | Fades between pages |
 | [`ThemeToggle`](#themetoggle-and-localeswitch) | `components()` and `daisyUi` | Switches the theme |
 | [`LocaleSwitch`](#themetoggle-and-localeswitch) | `components()` and `i18n` | Switches the language |
 | [`TimeAgo`](#timeago) | `components()` and `i18n` | "3 minutes ago" that stays current |
@@ -917,6 +918,42 @@ A thin bar at the top of the page while SvelteKit navigates, which includes the 
 - Its color is the theme's primary color with DaisyUI, and the text color otherwise. Set the CSS variable `--ktor-svelte-progress` to choose another.
 - It is announced as a progress bar with the name `label`.
 - With "reduce motion" set in the visitor's system, it is a still line.
+
+## ViewTransitions
+
+Fades from one page to the next on every client-side navigation, with the browser's [View Transitions API](https://developer.mozilla.org/en-US/docs/Web/API/View_Transition_API). Put it in the root layout, once, next to `NavigationProgress`:
+
+```svelte no-check
+<script lang="ts">
+    import NavigationProgress from '#components/NavigationProgress.svelte';
+    import ViewTransitions from '#components/ViewTransitions.svelte';
+
+    let { children } = $props();
+</script>
+
+<NavigationProgress />
+<ViewTransitions />
+{@render children()}
+```
+
+| Prop | Default | Meaning |
+|---|---|---|
+| `skip` | Skips navigations that stay on the same path | A function that gets SvelteKit's `OnNavigate` and returns `true` for navigations that should not animate |
+
+- Only the query or the hash changing, as with [search as you type](../recipes/search-as-you-type.md), does not animate by default, so typing does not flicker.
+- Browsers without the API, full page loads and visitors with "reduce motion" set in their system get the plain navigation.
+- The default is a cross-fade. Name an element with the CSS property `view-transition-name` to animate it on its own, and style the transition with `::view-transition-old()` and `::view-transition-new()`:
+
+```css
+header {
+    view-transition-name: header;
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+    animation-duration: 150ms;
+}
+```
 
 ## Modals
 

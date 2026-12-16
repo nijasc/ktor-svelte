@@ -198,6 +198,7 @@ The panel is made for a quick look while you use a page. **Dashboard** in its he
 | [Save fixtures](#save-fixtures) | The calls of this page as JSON for frontend tests |
 | [Clear site data](#clear-site-data) | This browser as a first-time visitor, in one click |
 | [Slowest routes](#slowest-routes) | The API routes that took the most time since the app started |
+| [Waterfall](#waterfall) | The API calls of one navigation on a time line, with the server's share of each |
 | [Emails](#emails) | Emails the app sent in development, caught instead of sent |
 | [Status](#status) | Versions, health, Vite, refusals and the settings in effect |
 | [Environment](#environment) | Config, environment variables and system properties the app sees, secrets hidden |
@@ -282,7 +283,19 @@ The **Slowest routes** section ranks the API routes by the time the server spent
 - A route at the top is where speeding up pays most: a route that is a little slow and called on every page often costs more than one that is very slow once.
 - **Refresh** updates it. A restart, such as after a Kotlin change, starts the count again.
 
-It counts every API call the server answered, also those from other tabs. For the calls of one page, look at the [request log](#request-log).
+It counts every API call the server answered, also those from other tabs. For the calls of one page, look at the [request log](#request-log) or the [waterfall](#waterfall).
+
+### Waterfall
+
+The **Waterfall** section draws the API calls of one navigation on a time line, so you see at a glance why a page takes long to show its data: one slow call, or several calls that wait for each other.
+
+- A navigation starts with the first page load, a click on a link to another page, or the browser's back and forward buttons. Calls made after a second without any call, such as after a `goto()`, start a new one too.
+- Each bar runs from the moment the page sent the call until the answer arrived. Its bright part is the time the server spent on it, so the rest is the network, the browser and the dev proxy.
+- A path in yellow started right after another call was answered. That is often a `load` function with one `await` after the other. If the second call does not need the first one's answer, start both with `Promise.all`.
+- Hover a line for its start, its time, the server's share and the file that made the call.
+- The list above the time line picks one of the last 10 navigations that made calls. **Clear** in the panel's head empties it.
+
+Times come from this tab, so the waterfall shows only the calls of the page you are looking at.
 
 ### Emails
 

@@ -449,14 +449,14 @@ function runtimeView(root) {
     });
 }
 
+function millis(ms) {
+    return ms >= 1000 ? `${(ms / 1000).toFixed(1)} s` : `${ms.toFixed(ms < 10 ? 1 : 0)} ms`;
+}
+
 function slowestRoutes(root) {
     const section = root.querySelector('.slowest');
     const rows = root.querySelector('.slowest-rows');
     const note = root.querySelector('.slowest-note');
-
-    function millis(ms) {
-        return ms >= 1000 ? `${(ms / 1000).toFixed(1)} s` : `${ms.toFixed(ms < 10 ? 1 : 0)} ms`;
-    }
 
     async function load() {
         try {
@@ -495,6 +495,110 @@ function slowestRoutes(root) {
         if (section.open) void load();
     });
     root.querySelector('.slowest-refresh').addEventListener('click', () => void load());
+}
+
+const CHAINED_WITHIN = 30;
+
+function waterfall(root) {
+    const section = root.querySelector('.waterfall');
+    const pick = root.querySelector('.waterfall-pick');
+    const note = root.querySelector('.waterfall-note');
+    const rows = root.querySelector('.waterfall-rows');
+    let chosen;
+    let queued = false;
+
+    const shownLoads = () => pageLoads.filter((load) => load.calls.length > 0);
+
+    function waitedFor(call, calls) {
+        return calls.find((other) => other !== call && other.end !== undefined && other.end <= call.at && call.at - other.end <= CHAINED_WITHIN);
+    }
+
+    function row(call, load, span, earlier) {
+        const line = document.createElement('div');
+        line.className = earlier ? 'waterfall-row chained' : 'waterfall-row';
+        const name = document.createElement('span');
+        name.className = 'path';
+        name.textContent = `${call.method} ${call.path}`;
+        const track = document.createElement('span');
+        track.className = 'waterfall-track';
+        const bar = document.createElement('span');
+        const took = (call.end ?? performance.now()) - call.at;
+        const state = call.failed ? 'bad' : call.end === undefined ? 'pending' : statusClass(call.status ?? 0);
+        bar.className = `waterfall-bar ${state}`;
+        bar.style.left = `${((call.at - load.at) / span) * 100}%`;
+        bar.style.width = `${Math.max((took / span) * 100, 0.5)}%`;
+        if (call.serverMs !== undefined && took > 0) {
+            const share = Math.min(call.serverMs / took, 1);
+            const server = document.createElement('span');
+            server.className = 'waterfall-server';
+            server.style.left = `${((1 - share) / 2) * 100}%`;
+            server.style.width = `${share * 100}%`;
+            bar.append(server);
+        }
+        track.append(bar);
+        const time = document.createElement('span');
+        time.className = 'ms';
+        time.textContent = call.end === undefined ? '...' : millis(took);
+        line.title = [
+            `starts ${millis(call.at - load.at)} after the navigation`,
+            call.end === undefined ? 'still waiting for the answer' : `answered after ${millis(took)}`,
+            call.serverMs === undefined ? '' : `${millis(call.serverMs)} of it in the server`,
+            call.site ? `called from ${call.site}` : '',
+            earlier ? `started right after ${earlier.method} ${earlier.path} was answered` : ''
+        ]
+            .filter(Boolean)
+            .join('\n');
+        line.append(name, track, time);
+        return line;
+    }
+
+    function draw() {
+        queued = false;
+        if (!section.open) return;
+        const loads = shownLoads();
+        const load = loads.includes(chosen) ? chosen : loads.at(-1);
+        pick.replaceChildren(
+            ...loads
+                .map((each, index) => {
+                    const option = document.createElement('option');
+                    option.value = String(index);
+                    option.textContent = `${each.label} (${each.calls.length} ${each.calls.length === 1 ? 'call' : 'calls'})`;
+                    option.selected = each === load;
+                    return option;
+                })
+                .reverse()
+        );
+        pick.hidden = loads.length === 0;
+        if (!load) {
+            note.textContent = 'No API calls yet. Open a page to see its calls on one time line.';
+            rows.replaceChildren();
+            return;
+        }
+        const last = Math.max(...load.calls.map((call) => call.end ?? performance.now()));
+        const span = Math.max(last - load.at, 1);
+        const waits = new Map(load.calls.map((call) => [call, waitedFor(call, load.calls)]));
+        const chained = [...waits.values()].filter(Boolean).length;
+        const hint =
+            chained === 0
+                ? ''
+                : ` ${chained} started only after another call was answered. If they do not need its answer, start them together with Promise.all.`;
+        note.textContent = `${millis(last - load.at)} from the navigation to the last answer. The bright part of a bar is the server at work.${hint}`;
+        rows.replaceChildren(...load.calls.map((call) => row(call, load, span, waits.get(call))));
+    }
+
+    const redraw = () => {
+        if (queued) return;
+        queued = true;
+        requestAnimationFrame(draw);
+    };
+    pick.addEventListener('change', () => {
+        const loads = shownLoads();
+        chosen = loads[Number(pick.value)];
+        if (chosen === loads.at(-1)) chosen = undefined;
+        draw();
+    });
+    section.addEventListener('toggle', draw);
+    addEventListener(WATERFALL_CHANGED, redraw);
 }
 
 function caughtEmails(root) {
@@ -1089,6 +1193,24 @@ button.routes-file:hover { text-decoration: underline; }
 .slowest-tools { display: flex; gap: 8px; align-items: center; padding: 2px 10px 6px; color: #aaa; }
 .slowest-tools button { padding: 2px 8px; border: 1px solid #4a447a; border-radius: 4px; background: none; color: #ccc; font: inherit; cursor: pointer; }
 .slowest-rows { padding-bottom: 6px; }
+.waterfall { border-top: 1px solid #2b2650; font-family: system-ui, sans-serif; }
+.waterfall summary { padding: 6px 10px; cursor: pointer; }
+.waterfall-tools { display: grid; gap: 4px; padding: 2px 10px 6px; color: #aaa; }
+.waterfall-pick { max-width: 100%; padding: 2px 4px; border: 1px solid #4a447a; border-radius: 4px; background: #15122b; color: #eee; font: 12px ui-monospace, monospace; }
+.waterfall-pick[hidden] { display: none; }
+.waterfall-rows { padding-bottom: 6px; }
+.waterfall-row { display: grid; grid-template-columns: minmax(0, 2fr) 3fr 56px; gap: 8px; align-items: center; padding: 2px 10px; font-family: ui-monospace, monospace; }
+.waterfall-row .path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.waterfall-row.chained .path { color: #f3c969; }
+.waterfall-row .ms { color: #aaa; text-align: right; }
+.waterfall-track { position: relative; height: 10px; border-radius: 2px; background: #15122b; }
+.waterfall-bar { position: absolute; top: 0; bottom: 0; overflow: hidden; border-radius: 2px; background: #3d6b4a; }
+.waterfall-bar.warn { background: #7a6631; }
+.waterfall-bar.bad { background: #7a3530; }
+.waterfall-bar.pending { background: #4a447a; }
+.waterfall-server { position: absolute; top: 0; bottom: 0; background: #7bd88f; }
+.waterfall-bar.warn .waterfall-server { background: #f3c969; }
+.waterfall-bar.bad .waterfall-server { background: #ff7b72; }
 .slowest-row { display: grid; grid-template-columns: 52px 1fr 64px; gap: 2px 8px; padding: 2px 10px; font-family: ui-monospace, monospace; }
 .slowest-about { grid-column: 2 / -1; color: #aaa; font-family: system-ui, sans-serif; }
 .emails { border-top: 1px solid #2b2650; font-family: system-ui, sans-serif; }
@@ -1130,6 +1252,53 @@ button.routes-file:hover { text-decoration: underline; }
 `;
 
 const seenCalls = new Map();
+const WATERFALL_CHANGED = 'ktor-svelte-waterfall';
+const KEPT_PAGE_LOADS = 10;
+const QUIET_GAP = 1000;
+const pageLoads = [];
+let lastAnswerAt = 0;
+
+function startPageLoad(label, at = performance.now()) {
+    if (pageLoads.at(-1)?.calls.length === 0) pageLoads.pop();
+    pageLoads.push({ label, at, calls: [] });
+    if (pageLoads.length > KEPT_PAGE_LOADS) pageLoads.shift();
+}
+
+function pageLoadFor(call) {
+    const current = pageLoads.at(-1);
+    const waiting = current?.calls.some((other) => other.end === undefined);
+    const quiet = current?.calls.length > 0 && !waiting && call.at - lastAnswerAt > QUIET_GAP;
+    if (!current || quiet || current.calls.length >= KEPT_CALLS) {
+        startPageLoad(location.pathname + location.search, call.at);
+    }
+    return pageLoads.at(-1);
+}
+
+function answered(call, status) {
+    call.end = performance.now();
+    if (status === undefined) call.failed = true;
+    else call.status = status;
+    lastAnswerAt = Math.max(lastAnswerAt, call.end);
+    dispatchEvent(new Event(WATERFALL_CHANGED));
+}
+
+function watchNavigations() {
+    startPageLoad(location.pathname + location.search, 0);
+    document.addEventListener(
+        'click',
+        (event) => {
+            const link = event.target instanceof Element ? event.target.closest('a[href]') : null;
+            if (!link || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+            if ((link.target && link.target !== '_self') || link.hasAttribute('download')) return;
+            const url = new URL(link.href, location.href);
+            if (url.origin !== location.origin || (url.pathname === location.pathname && url.search === location.search)) return;
+            startPageLoad(url.pathname + url.search);
+        },
+        true
+    );
+    addEventListener('popstate', () => startPageLoad(location.pathname + location.search));
+}
+
 const MASK = '***';
 let sensitiveNames = new Set();
 
@@ -1232,6 +1401,7 @@ function rememberCalls() {
                     site: callSite(deepStack())
                 };
                 call.duplicate = sameCallJustBefore(call);
+                pageLoadFor(call).calls.push(call);
                 seenCalls.set(id, call);
                 if (seenCalls.size > KEPT_CALLS) seenCalls.delete(seenCalls.keys().next().value);
             }
@@ -1239,7 +1409,18 @@ function rememberCalls() {
             return send.call(this, input, init);
         }
         const answer = send.call(this, input, init);
-        if (call) answer.then((response) => recordAnswer(call, response.clone())).catch(() => undefined);
+        if (call) {
+            dispatchEvent(new Event(WATERFALL_CHANGED));
+            answer
+                .then(
+                    (response) => {
+                        answered(call, response.status);
+                        return recordAnswer(call, response.clone());
+                    },
+                    () => answered(call, undefined)
+                )
+                .catch(() => undefined);
+        }
         return answer;
     };
 }
@@ -1466,6 +1647,14 @@ function startPanel() {
                 <div class="slowest-tools"><button type="button" class="slowest-refresh">Refresh</button><span class="slowest-note"></span></div>
                 <div class="slowest-rows"></div>
             </details>
+            <details class="waterfall">
+                <summary>Waterfall</summary>
+                <div class="waterfall-tools">
+                    <select class="waterfall-pick" aria-label="Navigation to show" hidden></select>
+                    <span class="waterfall-note"></span>
+                </div>
+                <div class="waterfall-rows"></div>
+            </details>
             <details class="emails">
                 <summary>Emails<span class="emails-count"></span></summary>
                 <div class="emails-tools"><button type="button" class="emails-clear">Clear</button><span class="emails-note"></span></div>
@@ -1578,6 +1767,8 @@ function startPanel() {
     root.querySelector('.clear').addEventListener('click', () => {
         entries = [];
         seenCalls.clear();
+        pageLoads.length = 0;
+        dispatchEvent(new Event(WATERFALL_CHANGED));
         draw();
     });
     root.querySelector('.save').addEventListener('click', () => void saveFixtures());
@@ -1591,6 +1782,7 @@ function startPanel() {
     statusView(root);
     caughtEmails(root);
     slowestRoutes(root);
+    waterfall(root);
     runtimeView(root);
     migrationsView(root);
     environmentView(root);
@@ -1605,6 +1797,11 @@ function startPanel() {
     source.onmessage = (event) => {
         const entry = JSON.parse(event.data);
         if (features.has('errors') && entry.error && seenCalls.has(entry.id)) showServerError(entry);
+        const seen = seenCalls.get(entry.id);
+        if (seen) {
+            seen.serverMs = entry.ms;
+            dispatchEvent(new Event(WATERFALL_CHANGED));
+        }
         entries.push(entry);
         if (entries.length > 100) entries.shift();
         root.dispatchEvent(new Event('ktor-svelte-call'));
@@ -1618,6 +1815,7 @@ setInterval(() => void learnSensitiveNames(), 15000);
 
 if (features.has('panel')) {
     overridePublicConfig();
+    watchNavigations();
     rememberCalls();
     if (document.body) startPanel();
     else document.addEventListener('DOMContentLoaded', startPanel);

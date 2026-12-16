@@ -79,6 +79,7 @@ class ComponentsTest {
                 "Pagination.svelte",
                 "PasswordStrength.svelte",
                 "Sidebar.svelte",
+                "ViewTransitions.svelte",
                 "masks.ts",
             ),
             files.keys
@@ -262,6 +263,16 @@ class ComponentsTest {
         val themed = componentFiles(spec(components = true, withDaisy = true)).getValue("$COMPONENTS_DIR/NavigationProgress.svelte")
         assertContains(themed, "background: var(--ktor-svelte-progress, var(--color-primary));")
         assertFalse("{{" in themed)
+    }
+
+    @Test
+    fun `view transitions animate client-side navigations unless motion is reduced`() {
+        val transitions = componentFiles(spec(components = true)).getValue("$COMPONENTS_DIR/ViewTransitions.svelte")
+        assertContains(transitions, "import { onNavigate, type OnNavigate } from '\$app/navigation';")
+        assertContains(transitions, "if (!document.startViewTransition) return;")
+        assertContains(transitions, "matchMedia('(prefers-reduced-motion: reduce)').matches || skip(navigation)")
+        assertContains(transitions, "navigation.from?.url.pathname === navigation.to?.url.pathname")
+        assertContains(transitions, "await navigation.complete.catch(() => undefined);")
     }
 
     @Test
