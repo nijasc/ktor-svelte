@@ -150,6 +150,7 @@ Pages, links, styling and components, turned on in Gradle and typed on both side
 | [ThemeToggle and LocaleSwitch](./components.md#themetoggle-and-localeswitch) | Theme and language switches that know your configuration | Generated client |
 | [TimeAgo](./components.md#timeago) | A relative time that keeps itself current | Generated client |
 | [NavigationProgress](./components.md#navigationprogress) | A thin bar while SvelteKit navigates | Generated client |
+| [ViewTransitions](./components.md#viewtransitions) | A fade between pages, with the View Transitions API | Generated client |
 | [Modals](./components.md#modals) | `modal()` opens a `<dialog>` and tells you how it closed | Generated client |
 | [Toasts](./components.md#toasts) | A `toast()` helper and an optional reload prompt | Gradle, Generated client |
 

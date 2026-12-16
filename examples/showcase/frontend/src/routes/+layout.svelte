@@ -6,6 +6,7 @@
     import FocusHeading from '#components/FocusHeading.svelte';
     import NavigationProgress from '#components/NavigationProgress.svelte';
     import ThemeToggle from '#components/ThemeToggle.svelte';
+    import ViewTransitions from '#components/ViewTransitions.svelte';
     import Icon from '#icon';
     import '#lib/ktor-svelte/app.css';
     import { m } from '#i18n';
@@ -36,6 +37,7 @@
 </script>
 
 <NavigationProgress label={m.navLoading()} />
+<ViewTransitions />
 <FocusHeading />
 <a class="btn btn-sm sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-50" href="#content">{m.skipToContent()}</a>
 

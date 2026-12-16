@@ -448,6 +448,7 @@ internal fun componentFiles(
                         "color" to if (daisy) "var(--color-primary)" else "currentColor",
                     ),
                 ),
+            "$COMPONENTS_DIR/ViewTransitions.svelte" to renderTemplate("components/ViewTransitions.svelte"),
         )
 }
 
