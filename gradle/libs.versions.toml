@@ -1,6 +1,6 @@
 [versions]
 kotlin = "2.4.21"
-ktor = "3.6.2"
+ktor = "3.6.3"
 serialization = "1.13.0"
 kotlinxCoroutines = "1.11.0"
 junit = "6.1.3"
